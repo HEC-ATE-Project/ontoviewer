@@ -1149,7 +1149,7 @@ MEETING_SCRIPT = r"""
     if (!panel) { return; }
     panel.innerHTML = meetingHighlightPanelHtml() + meetingRelationsPanelHtml() + meetingInstancesPanelHtml()
       + meetingGhostsPanelHtml()
-      + meetingAnnotationsPanelHtml() + meetingShortcutsPanelHtml();
+      + meetingAnnotationsPanelHtml() + meetingExportPanelHtml() + meetingShortcutsPanelHtml();
   }
 
   function meetingSetInstanceSource(source, visible) {
@@ -1389,6 +1389,7 @@ MEETING_SCRIPT = r"""
     rows.push(["R", meetingText("recentre", "recentrer")]);
     rows.push(["E", meetingText("show or hide relation edges", "afficher ou masquer les arêtes de relation")]);
     rows.push(["F", meetingText("full screen", "plein écran")]);
+    rows.push(["S", meetingText("save the view as a PNG image", "enregistrer la vue en image PNG")]);
     rows.push(["H", meetingText("show or hide this panel", "afficher ou masquer ce panneau")]);
     rows.push(["M", meetingText("meeting mode", "mode comité")]);
     return "<hr /><div class=\"ontoviewer-legend-title\">" + meetingText("Keyboard shortcuts", "Raccourcis clavier") + "</div>"
@@ -2119,6 +2120,232 @@ MEETING_SCRIPT = r"""
     meetingAnnotationsChanged();
   };
 
+  // ---- Export of the current view -------------------------------------------
+  function meetingExportBaseName() {
+    const view = meetingViews[meetingCurrentViewIndex];
+    const modeNames = { graph: "graphe", tree: "arbre", mandala: "mandala" };
+    const parts = ["ontoviewer"];
+    if (view) { parts.push(meetingFileSlug(view.name)); }
+    parts.push(modeNames[viewMode] || viewMode);
+    return parts.filter(Boolean).join("_");
+  }
+
+  function meetingBackgroundColor() {
+    return themeMode === "dark" ? "#0f172a" : "#f8fafc";
+  }
+
+  // PNG of exactly what is on screen. The vis canvas is transparent and the
+  // WebGL canvas is cleared after each frame, so both are copied onto an
+  // opaque canvas first.
+  function meetingExportPng() {
+    let source;
+    if (viewMode === "mandala") {
+      if (!mandala) { return false; }
+      mandala.renderer.render(mandala.scene, mandala.camera);
+      source = mandala.renderer.domElement;
+    } else {
+      source = network.canvas.frame.canvas;
+    }
+    const output = document.createElement("canvas");
+    output.width = source.width;
+    output.height = source.height;
+    const ctx = output.getContext("2d");
+    ctx.fillStyle = meetingBackgroundColor();
+    ctx.fillRect(0, 0, output.width, output.height);
+    ctx.drawImage(source, 0, 0);
+    const filename = meetingExportBaseName() + ".png";
+    output.toBlob(function(blob) {
+      if (blob) { meetingDownload(filename, blob); }
+    }, "image/png");
+    return true;
+  }
+
+  function meetingXml(text) {
+    return String(text === undefined || text === null ? "" : text)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
+  function meetingSvgNumber(value) {
+    return String(Math.round(value * 100) / 100);
+  }
+
+  function meetingSvgPaint(color, fallback) {
+    if (!color || color === "rgba(0,0,0,0)" || color === "rgba(0, 0, 0, 0)") { return fallback || "none"; }
+    return color;
+  }
+
+  function meetingSvgText(lines, x, y, font, anchorMiddle) {
+    const size = Number(font && font.size) || 14;
+    const color = font && font.color;
+    if (!color || /rgba\(0, ?0, ?0, ?0\)/.test(color)) { return ""; }
+    const halo = font && Number(font.strokeWidth) > 0
+      ? " stroke=\"" + meetingXml(font.strokeColor || "#ffffff") + "\" stroke-width=\"" + font.strokeWidth
+        + "\" paint-order=\"stroke\" stroke-linejoin=\"round\""
+      : "";
+    const spans = lines.map((line, index) => {
+      return "<tspan x=\"" + meetingSvgNumber(x) + "\" dy=\"" + (index === 0 ? 0 : meetingSvgNumber(size * 1.15)) + "\">"
+        + meetingXml(line) + "</tspan>";
+    }).join("");
+    return "<text x=\"" + meetingSvgNumber(x) + "\" y=\"" + meetingSvgNumber(y) + "\" font-size=\"" + size
+      + "\" fill=\"" + meetingXml(color) + "\"" + halo + (anchorMiddle ? " text-anchor=\"middle\"" : "")
+      + " dominant-baseline=\"central\">" + spans + "</text>";
+  }
+
+  // SVG of the current 2D view, rebuilt from the positions and styles
+  // vis-network is drawing with. It follows the canvas closely (same layout,
+  // colours, dashes, dimming and labels) without being a pixel copy of it.
+  function meetingBuildSvg() {
+    const frame = network.canvas.frame;
+    const width = frame.clientWidth || 1;
+    const height = frame.clientHeight || 1;
+    const scale = network.getScale();
+    const centre = network.getViewPosition();
+    const ctx = network.canvas.getContext();
+    const parts = [];
+    const data = network.body.data.nodes;
+    const visibleNode = function(node) {
+      return Boolean(node) && !node.options.hidden;
+    };
+
+    network.body.edgeIndices.forEach((edgeId) => {
+      const edge = network.body.edges[edgeId];
+      if (!edge || edge.options.hidden || !visibleNode(edge.from) || !visibleNode(edge.to)) { return; }
+      const colour = edge.options.color || {};
+      const stroke = meetingSvgPaint(colour.color, "#848484");
+      const opacity = colour.opacity === undefined ? 1 : colour.opacity;
+      const lineWidth = Number(edge.options.width) || 1;
+      const from = { x: edge.from.x, y: edge.from.y };
+      const to = { x: edge.to.x, y: edge.to.y };
+      let via = null;
+      try {
+        const candidate = edge.edgeType && typeof edge.edgeType.getViaNode === "function" ? edge.edgeType.getViaNode() : null;
+        if (candidate && typeof candidate.x === "number" && typeof candidate.y === "number") { via = candidate; }
+      } catch (error) {
+        via = null;
+      }
+      const arrow = Boolean(edge.options.arrows && edge.options.arrows.to && edge.options.arrows.to.enabled);
+      const tail = via || from;
+      const length = Math.hypot(to.x - tail.x, to.y - tail.y) || 1;
+      const ux = (to.x - tail.x) / length;
+      const uy = (to.y - tail.y) / length;
+      let border = 0;
+      if (arrow) {
+        try {
+          border = edge.to.distanceToBorder(ctx, Math.atan2(to.y - tail.y, to.x - tail.x) + Math.PI) || 0;
+        } catch (error) {
+          border = Number(edge.to.options.size) || 10;
+        }
+      }
+      const tip = { x: to.x - ux * border, y: to.y - uy * border };
+      const arrowLength = arrow ? 10 + 2 * lineWidth : 0;
+      const end = { x: tip.x - ux * arrowLength * 0.9, y: tip.y - uy * arrowLength * 0.9 };
+      const dashes = edge.options.dashes;
+      const dashAttr = Array.isArray(dashes) ? " stroke-dasharray=\"" + dashes.join(" ") + "\""
+        : (dashes ? " stroke-dasharray=\"5 5\"" : "");
+      const path = via
+        ? "M " + meetingSvgNumber(from.x) + " " + meetingSvgNumber(from.y) + " Q " + meetingSvgNumber(via.x) + " "
+          + meetingSvgNumber(via.y) + " " + meetingSvgNumber(end.x) + " " + meetingSvgNumber(end.y)
+        : "M " + meetingSvgNumber(from.x) + " " + meetingSvgNumber(from.y) + " L " + meetingSvgNumber(end.x) + " " + meetingSvgNumber(end.y);
+      let markup = "<g opacity=\"" + opacity + "\"><path d=\"" + path + "\" fill=\"none\" stroke=\"" + meetingXml(stroke)
+        + "\" stroke-width=\"" + lineWidth + "\"" + dashAttr + " />";
+      if (arrow) {
+        const half = arrowLength * 0.38;
+        const base = { x: tip.x - ux * arrowLength, y: tip.y - uy * arrowLength };
+        markup += "<polygon points=\"" + [
+          [tip.x, tip.y], [base.x - uy * half, base.y + ux * half], [base.x + uy * half, base.y - ux * half]
+        ].map((point) => meetingSvgNumber(point[0]) + "," + meetingSvgNumber(point[1])).join(" ")
+          + "\" fill=\"" + meetingXml(stroke) + "\" />";
+      }
+      markup += "</g>";
+      const label = edge.options.label;
+      if (label && String(label).trim()) {
+        const middle = via
+          ? { x: 0.25 * from.x + 0.5 * via.x + 0.25 * to.x, y: 0.25 * from.y + 0.5 * via.y + 0.25 * to.y }
+          : { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+        markup += meetingSvgText(String(label).split("\n"), middle.x, middle.y, edge.options.font, true);
+      }
+      parts.push(markup);
+    });
+
+    network.body.nodeIndices.forEach((nodeId) => {
+      const node = network.body.nodes[nodeId];
+      if (!visibleNode(node)) { return; }
+      const item = data.get(nodeId);
+      if (item && item.isTreeHelperNode) { return; }
+      const options = node.options;
+      const colour = options.color || {};
+      const fill = meetingSvgPaint(colour.background, "#97c2fc");
+      const stroke = meetingSvgPaint(colour.border, "#2b7ce9");
+      const borderWidth = Number(options.borderWidth) || 1;
+      const opacity = options.opacity === undefined ? 1 : options.opacity;
+      const borderDashes = options.shapeProperties && Array.isArray(options.shapeProperties.borderDashes)
+        ? " stroke-dasharray=\"" + options.shapeProperties.borderDashes.join(" ") + "\"" : "";
+      const paint = " fill=\"" + meetingXml(fill) + "\" stroke=\"" + meetingXml(stroke) + "\" stroke-width=\"" + borderWidth + "\"" + borderDashes;
+      const size = Number(options.size) || 16;
+      const lines = String(options.label === undefined ? "" : options.label).split("\n");
+      const fontSize = Number(options.font && options.font.size) || 14;
+      let shape;
+      let labelY;
+      if (options.shape === "box" || options.shape === "database") {
+        const boxWidth = (node.shape && node.shape.width) || 120;
+        const boxHeight = (node.shape && node.shape.height) || 36;
+        const radius = options.shape === "database" ? Math.min(boxWidth, boxHeight) * 0.25
+          : ((options.shapeProperties && Number(options.shapeProperties.borderRadius)) || 6);
+        shape = "<rect x=\"" + meetingSvgNumber(node.x - boxWidth / 2) + "\" y=\"" + meetingSvgNumber(node.y - boxHeight / 2)
+          + "\" width=\"" + meetingSvgNumber(boxWidth) + "\" height=\"" + meetingSvgNumber(boxHeight)
+          + "\" rx=\"" + meetingSvgNumber(radius) + "\"" + paint + " />";
+        labelY = node.y - (lines.length - 1) * fontSize * 1.15 / 2;
+      } else if (options.shape === "diamond") {
+        shape = "<polygon points=\"" + [
+          [node.x, node.y - size], [node.x + size, node.y], [node.x, node.y + size], [node.x - size, node.y]
+        ].map((point) => meetingSvgNumber(point[0]) + "," + meetingSvgNumber(point[1])).join(" ") + "\"" + paint + " />";
+        labelY = node.y + size + fontSize * 0.9 + 4;
+      } else {
+        shape = "<circle cx=\"" + meetingSvgNumber(node.x) + "\" cy=\"" + meetingSvgNumber(node.y) + "\" r=\"" + size + "\"" + paint + " />";
+        labelY = node.y + size + fontSize * 0.9 + 4;
+      }
+      parts.push("<g opacity=\"" + opacity + "\">" + shape + "</g>"
+        + (lines.join("").trim() ? meetingSvgText(lines, node.x, labelY, options.font, true) : ""));
+    });
+
+    const badgeRadius = meetingBadgeRadius();
+    meetingBadgePositions().forEach((badge) => {
+      parts.push("<circle cx=\"" + meetingSvgNumber(badge.x) + "\" cy=\"" + meetingSvgNumber(badge.y) + "\" r=\""
+        + meetingSvgNumber(badgeRadius) + "\" fill=\"" + meetingJudgementColor(badge.judgement)
+        + "\" stroke=\"#ffffff\" stroke-width=\"" + meetingSvgNumber(badgeRadius * 0.28) + "\" />");
+    });
+
+    const view = meetingViews[meetingCurrentViewIndex];
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      + "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + width + "\" height=\"" + height
+      + "\" viewBox=\"0 0 " + width + " " + height + "\" font-family=\"Arial, Helvetica, sans-serif\">\n"
+      + "<title>" + meetingXml(view ? view.name : "OntoViewer") + "</title>\n"
+      + "<rect width=\"100%\" height=\"100%\" fill=\"" + meetingBackgroundColor() + "\" />\n"
+      + "<g transform=\"translate(" + meetingSvgNumber(width / 2) + " " + meetingSvgNumber(height / 2) + ") scale("
+      + scale + ") translate(" + meetingSvgNumber(-centre.x) + " " + meetingSvgNumber(-centre.y) + ")\">\n"
+      + parts.join("\n") + "\n</g>\n</svg>\n";
+  }
+
+  function meetingExportSvg() {
+    if (viewMode === "mandala") { return false; }
+    meetingDownload(meetingExportBaseName() + ".svg",
+      new Blob([meetingBuildSvg()], { type: "image/svg+xml;charset=utf-8" }));
+    return true;
+  }
+
+  function meetingExportPanelHtml() {
+    return "<hr /><div class=\"ontoviewer-legend-title\">" + meetingText("Export this view", "Exporter cette vue") + "</div>"
+      + "<div class=\"ontoviewer-meeting-row\">"
+      + "<button type=\"button\" onclick=\"window.ontoviewerExportPng()\">" + meetingText("PNG image", "Image PNG") + "</button>"
+      + "<button type=\"button\" id=\"ontoviewer-export-svg\" onclick=\"window.ontoviewerExportSvg()\""
+      + (viewMode === "mandala" ? " disabled title=\"" + meetingText("SVG is available for the graph and family-tree views.",
+                                                                    "Le SVG est disponible pour les vues graphe et arbre.") + "\"" : "")
+      + ">" + meetingText("SVG drawing", "Dessin SVG") + "</button></div>";
+  }
+
+  window.ontoviewerExportPng = function() { meetingExportPng(); };
+  window.ontoviewerExportSvg = function() { meetingExportSvg(); };
+
   function meetingTypingTarget(event) {
     const target = event.target;
     if (!target || !target.tagName) { return false; }
@@ -2148,6 +2375,8 @@ MEETING_SCRIPT = r"""
       if (viewMode !== "mandala") { window.ontoviewerToggleTreeRelations(); }
     } else if (letter === "f") {
       meetingToggleFullscreen();
+    } else if (letter === "s") {
+      meetingExportPng();
     } else if (letter === "h") {
       meetingTogglePanel();
     } else if (letter === "m") {
@@ -2189,6 +2418,8 @@ MEETING_SCRIPT = r"""
     openAnnotation: function(nodeId) { return meetingOpenDialog(meetingNodeTarget(nodeId)); },
     annotations: function() { return JSON.parse(JSON.stringify(meetingAnnotations)); },
     annotationsCsv: meetingAnnotationsCsv,
+    buildSvg: meetingBuildSvg,
+    exportBaseName: meetingExportBaseName,
     badgePositions: meetingBadgePositions,
     setBridgesOnly: function(enabled) {
       meetingSetBridgesOnly(enabled);

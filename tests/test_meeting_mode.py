@@ -91,3 +91,17 @@ def test_cli_meeting_flag_reaches_the_page(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert _meeting_data(output.read_text(encoding="utf-8"))["meeting"] is True
+
+
+def test_page_offers_png_and_svg_export_named_after_the_view(tmp_path: Path) -> None:
+    html = _render(tmp_path)
+
+    assert "ontoviewerExportPng()" in html
+    assert "ontoviewerExportSvg()" in html
+    # The file name is built from the current view's name and the view type.
+    export_name = html[html.index("function meetingExportBaseName") : html.index("function meetingBackgroundColor")]
+    assert "meetingFileSlug(view.name)" in export_name
+    assert 'mandala: "mandala"' in export_name
+    # SVG is a 2D export: the mandala view is refused rather than drawn wrong.
+    export_svg = html[html.index("function meetingExportSvg") : html.index("function meetingExportPanelHtml")]
+    assert 'viewMode === "mandala"' in export_svg

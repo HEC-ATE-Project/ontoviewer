@@ -4050,6 +4050,7 @@ html, body {{
 
   window.ontoviewerSetViewMode = function(mode) {{
     applyViewMode(mode);
+    meetingRenderPanel();
   }};
 
   window.ontoviewerUpdateSearch = function(query) {{

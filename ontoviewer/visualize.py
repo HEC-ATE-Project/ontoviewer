@@ -7,6 +7,7 @@ from importlib import resources
 import json
 from html import escape
 from pathlib import Path
+import re
 from typing import Dict, Literal, Optional, Set, Tuple
 
 from pyvis.network import Network
@@ -1840,6 +1841,24 @@ def _add_tree_orthogonal_edge(
     )
 
 
+_REMOTE_ASSET_TAG = re.compile(
+    r"<link\b[^>]*\bhref=\"https?://[^\"]*\"[^>]*/?>"
+    r"|<script\b[^>]*\bsrc=\"https?://[^\"]*\"[^>]*>\s*</script>",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _strip_remote_assets(html: str) -> str:
+    """Drop the stylesheet/script tags pyvis points at a CDN.
+
+    pyvis inlines vis-network with ``cdn_resources="in_line"`` but its template
+    still links Bootstrap from jsdelivr. The page only used it for a CSS reset,
+    which the injected stylesheet now carries itself, so the generated file makes
+    no network request at all and opens the same way in a room without internet.
+    """
+    return _REMOTE_ASSET_TAG.sub("", html)
+
+
 def _inject_cluster_controls(
     output_path: Path,
     group_labels: Dict[str, str],
@@ -1850,7 +1869,7 @@ def _inject_cluster_controls(
     mandala_data: Optional[Dict[str, object]] = None,
     include_mandala: bool = False,
 ) -> None:
-    html = output_path.read_text(encoding="utf-8")
+    html = _strip_remote_assets(output_path.read_text(encoding="utf-8"))
     mandala_enabled = include_mandala and mandala_data is not None
     mandala_json = json.dumps(mandala_data if mandala_enabled else {"classes": [], "individuals": [], "ontologies": []})
     ontology_items = "".join(
@@ -1948,6 +1967,24 @@ body.ontoviewer-dark {{
   --ov-button-text: #f8fafc;
   --ov-shadow: rgba(2, 6, 23, 0.45);
   --ov-legend-edge: #cbd5e1;
+}}
+*, *::before, *::after {{
+  box-sizing: border-box;
+}}
+body {{
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}}
+body > center {{
+  display: none;
+}}
+button, input, select, textarea {{
+  font-family: inherit;
+  line-height: inherit;
+}}
+.card {{
+  border: 0;
 }}
 html, body {{
   margin: 0;

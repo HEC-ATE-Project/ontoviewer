@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 
 import pytest
 
@@ -389,3 +390,29 @@ def test_render_without_mandala_omits_three_js(tmp_path: Path) -> None:
     # The two established views are untouched.
     assert "ontoviewerSetViewMode('tree')" in html
     assert "ontoviewerSetViewMode('graph')" in html
+
+
+def test_rendered_html_loads_nothing_from_the_network(tmp_path: Path) -> None:
+    ontology_file = tmp_path / "offline.ttl"
+    output_file = tmp_path / "offline.html"
+    ontology_file.write_text(
+        """
+@prefix ex: <http://example.org/offline#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<http://example.org/offline> a owl:Ontology .
+ex:Thing a owl:Class .
+""",
+        encoding="utf-8",
+    )
+
+    closure = load_ontology_closure(ontology_file, max_depth=0, rdf_format="turtle")
+    render_interactive_graph(closure, output_file)
+    html = output_file.read_text(encoding="utf-8")
+
+    remote_tags = re.findall(r"<(?:link|script|img|iframe)\b[^>]*(?:href|src)=\"https?://[^\"]*\"", html)
+    assert remote_tags == []
+    assert "cdn.jsdelivr.net" not in html
+    # The pieces the page needs are still inlined.
+    assert "vis.Network" in html
+    assert 'id="mynetwork"' in html

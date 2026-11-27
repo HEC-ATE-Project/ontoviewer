@@ -8,7 +8,7 @@ import json
 from html import escape
 from pathlib import Path
 import re
-from typing import Dict, Literal, Optional, Sequence, Set, Tuple
+from typing import Dict, Literal, Mapping, Optional, Sequence, Set, Tuple
 
 from pyvis.network import Network
 from rdflib import URIRef
@@ -18,6 +18,7 @@ from ontoviewer.labels import preferred_annotation_label
 from ontoviewer.mandala import mandala_payload
 from ontoviewer.meeting import (
     InstanceFile,
+    check_views,
     collect_individual_relations,
     collect_individuals,
     find_bridge_edges,
@@ -709,12 +710,18 @@ def render_interactive_graph(
     label_mode: LabelMode = "human",
     include_mandala: bool = True,
     instance_files: Sequence[InstanceFile] = (),
+    views: Sequence[Mapping[str, object]] = (),
 ) -> Dict[str, int]:
     """Render an interactive HTML graph with ontology-aware colors and clustering controls.
 
     ``instance_files`` adds individuals on top of the ontology closure. Each
     individual remembers the file it came from, so the page can show one part at
     a time without being rendered again.
+
+    ``views`` are saved views from :func:`ontoviewer.meeting.load_views`. They are
+    embedded as-is and applied in the browser. References they make to modules,
+    classes, files or relations that do not exist are appended to
+    ``closure.errors``, which callers already report as warnings.
     """
     source_to_ontology_iri = {
         document.source: ontology_iri for ontology_iri, document in closure.documents.items()
@@ -847,6 +854,17 @@ def render_interactive_graph(
             class_owner[cls] = inferred_owner
         elif current_owner is None and closure.root_iri:
             class_owner[cls] = closure.root_iri
+
+    # Resolve property labels across every document first. A module can use a
+    # property (in a restriction) that another module declares and labels; taken
+    # document by document, whichever came first would pin the raw name.
+    for document in closure.documents.values():
+        for prop in _extract_object_properties(document.graph):
+            prop_iri = str(prop)
+            if prop_iri not in property_display_labels:
+                readable = preferred_annotation_label(document.graph, prop_iri)
+                if readable:
+                    property_display_labels[prop_iri] = readable
 
     for ont_iri, document in closure.documents.items():
         graph = document.graph
@@ -1238,8 +1256,37 @@ def render_interactive_graph(
         include_mandala=include_mandala,
         meeting_data={
             "instanceSources": [instance_file.name for instance_file in instance_files],
+            "views": [dict(view) for view in views],
         },
     )
+
+    if views:
+        property_names: Set[str] = set(property_display_labels.values())
+        property_names.update(_short_label(iri) for iri in property_display_labels)
+        property_names.update(_short_label(r.property_iri) for r in individual_relations)
+        closure.errors.extend(
+            check_views(
+                views,
+                modules=[
+                    name
+                    for iri in ontology_ids
+                    for name in (iri, _short_label(iri), _short_label(iri).rsplit(".", 1)[0])
+                ],
+                node_names=[
+                    name
+                    for iri in tree_nodes
+                    for name in (
+                        iri,
+                        _short_label(iri),
+                        class_display_labels.get(iri, ""),
+                        individual_display_labels.get(iri, ""),
+                    )
+                ],
+                instance_sources=[instance_file.name for instance_file in instance_files],
+                properties=property_names,
+                mandala_available=include_mandala,
+            )
+        )
 
     unresolved_import_targets = {
         target_iri for _, target_iri in canonical_import_edges if target_iri not in closure.documents
@@ -3792,6 +3839,7 @@ html, body {{
     if (edgeUpdates.length > 0) {{
       edgesDs.update(edgeUpdates);
     }}
+    meetingSyncClusterEdges();
   }}
 
   function collapseAllByOntology() {{

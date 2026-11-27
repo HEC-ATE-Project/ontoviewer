@@ -173,3 +173,217 @@ def find_bridge_edges(
         if source_owner and target_owner and source_owner != target_owner:
             bridges.add((source, target))
     return bridges
+
+
+# ---------------------------------------------------------------------------
+# Saved views ("scénarios")
+# ---------------------------------------------------------------------------
+
+VIEW_TYPES = {
+    "graph": "graph",
+    "graphe": "graph",
+    "tree": "tree",
+    "arbre": "tree",
+    "family-tree": "tree",
+    "mandala": "mandala",
+}
+EDGE_MODES = ("all", "none", "bridges")
+MAX_HIGHLIGHT_DEPTH = 2
+# Committees whose name can be recognised inside a view name such as
+# "Vanne · Conception" when the view does not state its committee explicitly.
+KNOWN_COMMITTEES = ("conception", "fabrication", "métrologie", "metrologie")
+VIEW_NAME_SEPARATOR = "·"
+
+
+class ViewsError(ValueError):
+    """The views file is not usable; the message says which view and why."""
+
+
+def load_views(path: Path) -> List[Dict[str, object]]:
+    """Read and validate a views JSON file. See :func:`parse_views`."""
+    import json
+
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Views file does not exist: {path}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except json.JSONDecodeError as exc:
+        raise ViewsError(f"{path.name} is not valid JSON: {exc}") from exc
+    return parse_views(data)
+
+
+def parse_views(data: object) -> List[Dict[str, object]]:
+    """Validate saved views and return them in the shape the page consumes.
+
+    Accepts ``{"views": [...]}`` or a bare list. Each view becomes::
+
+        {"name", "committee", "piece", "type",
+         "modules": {"expanded": [...], "collapsed": [...]},
+         "instances": [...] or None,      # None = every loaded instance file
+         "highlight": [...], "depth": 0..2,
+         "edges": {"mode": "all"|"none"|"bridges"|"list", "properties": [...]},
+         "sectors": [...]}
+
+    Names (modules, classes, individuals, properties, files) are kept as
+    written: the browser resolves them, and :func:`check_views` reports the
+    ones that match nothing.
+    """
+    if isinstance(data, dict):
+        data = data.get("views")
+    if not isinstance(data, list):
+        raise ViewsError('The views file must hold a list of views, or {"views": [...]}.')
+
+    views: List[Dict[str, object]] = []
+    seen_names: Set[str] = set()
+    for position, raw in enumerate(data, start=1):
+        where = f"View #{position}"
+        if not isinstance(raw, dict):
+            raise ViewsError(f"{where} must be an object.")
+        name = raw.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise ViewsError(f'{where} needs a non-empty "name".')
+        name = name.strip()
+        where = f'View "{name}"'
+        if name in seen_names:
+            raise ViewsError(f"{where} is defined twice; view names must be unique.")
+        seen_names.add(name)
+
+        raw_type = str(raw.get("type", "graph")).strip().lower()
+        if raw_type not in VIEW_TYPES:
+            raise ViewsError(
+                f'{where}: unknown type "{raw.get("type")}" (use graph, tree or mandala).'
+            )
+
+        depth = raw.get("depth", 1)
+        if isinstance(depth, bool) or not isinstance(depth, int) or not 0 <= depth <= MAX_HIGHLIGHT_DEPTH:
+            raise ViewsError(f'{where}: "depth" must be 0, 1 or 2.')
+
+        modules = raw.get("modules") or {}
+        if not isinstance(modules, dict):
+            raise ViewsError(f'{where}: "modules" must be an object with "expanded" and/or "collapsed".')
+        unknown_module_keys = set(modules) - {"expanded", "collapsed"}
+        if unknown_module_keys:
+            raise ViewsError(
+                f'{where}: unknown key(s) in "modules": {", ".join(sorted(unknown_module_keys))}.'
+            )
+
+        committee, piece = _committee_and_piece(name)
+        views.append(
+            {
+                "name": name,
+                "committee": _optional_text(raw.get("committee"), where, "committee") or committee,
+                "piece": _optional_text(raw.get("piece"), where, "piece") or piece,
+                "type": VIEW_TYPES[raw_type],
+                "modules": {
+                    "expanded": _name_list(modules.get("expanded"), where, "modules.expanded"),
+                    "collapsed": _name_list(modules.get("collapsed"), where, "modules.collapsed"),
+                },
+                "instances": _instances(raw.get("instances"), where),
+                "highlight": _name_list(raw.get("highlight"), where, "highlight"),
+                "depth": depth,
+                "edges": _edges(raw.get("edges", "all"), where),
+                "sectors": _name_list(raw.get("sectors"), where, "sectors"),
+            }
+        )
+    return views
+
+
+def _optional_text(value: object, where: str, key: str) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ViewsError(f'{where}: "{key}" must be a string.')
+    return value.strip()
+
+
+def _name_list(value: object, where: str, key: str) -> List[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ViewsError(f'{where}: "{key}" must be a list of names.')
+    return [item.strip() for item in value if item.strip()]
+
+
+def _instances(value: object, where: str) -> Optional[List[str]]:
+    if isinstance(value, str) and value.strip().lower() in {"*", "all"}:
+        return None
+    return _name_list(value, where, "instances")
+
+
+def _edges(value: object, where: str) -> Dict[str, object]:
+    if isinstance(value, str):
+        mode = value.strip().lower()
+        if mode not in EDGE_MODES:
+            raise ViewsError(
+                f'{where}: "edges" must be "all", "none", "bridges" or a list of property names.'
+            )
+        return {"mode": mode, "properties": []}
+    return {"mode": "list", "properties": _name_list(value, where, "edges")}
+
+
+def _committee_and_piece(view_name: str) -> Tuple[str, str]:
+    """Guess committee and piece from a name like "Vanne · Conception".
+
+    Whichever side names a known committee is the committee; failing that the
+    convention is piece first, committee second. A name without the separator
+    gives neither.
+    """
+    parts = [part.strip() for part in view_name.split(VIEW_NAME_SEPARATOR) if part.strip()]
+    if len(parts) != 2:
+        return "", ""
+    first, second = parts
+    if first.lower() in KNOWN_COMMITTEES and second.lower() not in KNOWN_COMMITTEES:
+        return first, second
+    return second, first
+
+
+def check_views(
+    views: Sequence[Mapping[str, object]],
+    *,
+    modules: Iterable[str],
+    node_names: Iterable[str],
+    instance_sources: Iterable[str],
+    properties: Iterable[str],
+    mandala_available: bool = True,
+) -> List[str]:
+    """List the references in ``views`` that match nothing in the render.
+
+    Matching is case-insensitive, like in the browser. A typo in a views file
+    would otherwise only show up as a silently empty view during the meeting.
+    """
+    known_modules = _lowered(modules)
+    known_nodes = _lowered(node_names)
+    known_sources = _lowered(instance_sources)
+    known_sources |= {Path(name).stem for name in known_sources}
+    known_properties = _lowered(properties)
+
+    warnings: List[str] = []
+
+    def report(view: Mapping[str, object], kind: str, names: Iterable[str], known: Set[str]) -> None:
+        missing = [name for name in names if name.lower() not in known]
+        if missing:
+            warnings.append(f'View "{view["name"]}": unknown {kind}: {", ".join(missing)}.')
+
+    for view in views:
+        view_modules = view["modules"]
+        assert isinstance(view_modules, Mapping)
+        report(view, "module(s)", [*view_modules["expanded"], *view_modules["collapsed"]], known_modules)
+        if view["instances"] is not None:
+            report(view, "instance file(s)", view["instances"], known_sources)  # type: ignore[arg-type]
+        report(view, "class(es) or individual(s) to highlight", view["highlight"], known_nodes)  # type: ignore[arg-type]
+        report(view, "mandala sector(s)", view["sectors"], known_nodes)  # type: ignore[arg-type]
+        edges = view["edges"]
+        assert isinstance(edges, Mapping)
+        report(view, "relation(s)", edges["properties"], known_properties)
+        if view["type"] == "mandala" and not mandala_available:
+            warnings.append(
+                f'View "{view["name"]}": the mandala view is disabled, the graph view will be shown instead.'
+            )
+    return warnings
+
+
+def _lowered(names: Iterable[str]) -> Set[str]:
+    return {name.lower() for name in names if name}

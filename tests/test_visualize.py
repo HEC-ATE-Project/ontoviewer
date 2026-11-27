@@ -416,3 +416,43 @@ ex:Thing a owl:Class .
     # The pieces the page needs are still inlined.
     assert "vis.Network" in html
     assert 'id="mynetwork"' in html
+
+
+def test_property_label_is_found_even_when_another_module_uses_it_first(tmp_path: Path) -> None:
+    root_file = tmp_path / "root.ttl"
+    core_file = tmp_path / "zz_core.ttl"
+    output_file = tmp_path / "graph.html"
+
+    # The root uses the property in a restriction; only the imported module,
+    # loaded after it, declares the property and gives it a label.
+    core_file.write_text(
+        """
+@prefix : <http://example.org/m#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/m/core> a owl:Ontology .
+:specified_by a owl:ObjectProperty ; rdfs:label "specified by"@en .
+""",
+        encoding="utf-8",
+    )
+    root_file.write_text(
+        f"""
+@prefix : <http://example.org/m#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/m/root> a owl:Ontology ; owl:imports <{core_file.as_uri()}> .
+:Feature a owl:Class ;
+    rdfs:subClassOf [ a owl:Restriction ; owl:onProperty :specified_by ; owl:someValuesFrom :Specification ] .
+:Specification a owl:Class .
+""",
+        encoding="utf-8",
+    )
+
+    closure = load_ontology_closure(root_file, max_depth=1, rdf_format="turtle")
+    render_interactive_graph(closure, output_file, label_mode="human")
+    html = output_file.read_text(encoding="utf-8")
+
+    assert '"humanLabel": "specified by"' in html
+    assert '"humanLabel": "specified_by"' not in html

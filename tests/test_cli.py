@@ -276,3 +276,48 @@ def test_render_reports_an_unreadable_instance_file(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "Could not load instance file" in result.output
+
+
+def test_render_embeds_views_and_prints_their_warnings(tmp_path: Path) -> None:
+    ontology = tmp_path / "onto.ttl"
+    ontology.write_text(
+        """
+@prefix : <http://example.org/o#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+<http://example.org/o> a owl:Ontology .
+:Part a owl:Class .
+""",
+        encoding="utf-8",
+    )
+    views = tmp_path / "views.json"
+    views.write_text(
+        '{"views": [{"name": "Vanne · Conception", "highlight": ["Part", "Ghost"]}]}',
+        encoding="utf-8",
+    )
+    output = tmp_path / "out.html"
+
+    result = runner.invoke(
+        cli.app,
+        ["render", str(ontology), "--no-check-updates", "--views", str(views), "-o", str(output)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert 'View "Vanne · Conception": unknown class(es) or individual(s) to highlight: Ghost.' in result.output
+    assert '"name": "Vanne \\u00b7 Conception"' in output.read_text(encoding="utf-8")
+
+
+def test_render_rejects_an_invalid_views_file(tmp_path: Path) -> None:
+    ontology = tmp_path / "onto.ttl"
+    ontology.write_text(
+        "<http://example.org/o> a <http://www.w3.org/2002/07/owl#Ontology> .", encoding="utf-8"
+    )
+    views = tmp_path / "views.json"
+    views.write_text('[{"name": "A", "type": "pie"}]', encoding="utf-8")
+
+    result = runner.invoke(
+        cli.app, ["render", str(ontology), "--no-check-updates", "--views", str(views)]
+    )
+
+    assert result.exit_code == 1
+    assert "Could not load views file" in result.output
+    assert 'unknown type "pie"' in result.output

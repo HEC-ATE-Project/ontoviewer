@@ -119,3 +119,47 @@ def test_render_passes_uploaded_instance_files_to_the_renderer(tmp_path: Path, m
     assert recorded["instances"] == [("valve.ttl", 1), ("rod.ttl", 1)]
     page = client.get(response.headers["Location"]).get_data(as_text=True)
     assert "valve.ttl, rod.ttl" in page
+
+
+def test_render_reads_an_uploaded_views_file(tmp_path: Path, monkeypatch) -> None:
+    recorded = {}
+
+    def fake_render_interactive_graph(_closure, output_path: Path, **kwargs):
+        recorded["views"] = kwargs.get("views")
+        output_path.write_text("<html><body>graph</body></html>", encoding="utf-8")
+        return {
+            "ontologies": 1,
+            "ontology_refs": 1,
+            "classes": 1,
+            "individuals": 0,
+            "relations": 0,
+            "imports": 0,
+            "unresolved_imports": 0,
+        }
+
+    monkeypatch.setattr(
+        "ontoviewer.webapp.load_ontology_closure", lambda *a, **k: SimpleNamespace(errors=[])
+    )
+    monkeypatch.setattr("ontoviewer.webapp.render_interactive_graph", fake_render_interactive_graph)
+    client = create_app(storage_dir=tmp_path / "storage").test_client()
+
+    def post(views_json: bytes):
+        return client.post(
+            "/render",
+            data={
+                "ontology_file": (BytesIO(b"@prefix ex: <http://example.org/> ."), "onto.ttl"),
+                "views_file": (BytesIO(views_json), "views.json"),
+            },
+            content_type="multipart/form-data",
+        )
+
+    response = post(b'{"views": [{"name": "Bielle \xc2\xb7 Fabrication", "type": "tree"}]}')
+    assert response.status_code == 302
+    assert [view["name"] for view in recorded["views"]] == ["Bielle \u00b7 Fabrication"]
+    assert recorded["views"][0]["committee"] == "Fabrication"
+    assert "Bielle" in client.get(response.headers["Location"]).get_data(as_text=True)
+
+    # A broken file is reported on the form instead of producing a render.
+    response = post(b'[{"name": "A", "depth": 9}]')
+    assert response.status_code == 200
+    assert "depth" in response.get_data(as_text=True)

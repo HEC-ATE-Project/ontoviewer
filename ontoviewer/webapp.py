@@ -11,7 +11,7 @@ from flask import Flask, abort, redirect, render_template_string, request, send_
 from werkzeug.utils import secure_filename
 
 from ontoviewer.loader import load_ontology_closure
-from ontoviewer.meeting import load_instance_files
+from ontoviewer.meeting import load_instance_files, load_views
 from ontoviewer.visualize import LabelMode, render_interactive_graph
 
 MAX_STORED_RENDERS = 20
@@ -29,6 +29,7 @@ class RenderResult:
     allow_insecure_ssl: bool
     include_mandala: bool
     instance_names: list[str]
+    view_names: list[str]
     stats: Dict[str, int]
     warnings: list[str]
     created_at: float
@@ -158,6 +159,12 @@ def create_app(*, storage_dir: Path) -> Flask:
             instance_upload.save(instance_path)
             instance_paths.append(instance_path)
 
+        views_path: Optional[Path] = None
+        views_upload = request.files.get("views_file")
+        if views_upload is not None and views_upload.filename:
+            views_path = run_dir / "views.json"
+            views_upload.save(views_path)
+
         try:
             closure = load_ontology_closure(
                 input_path,
@@ -166,12 +173,14 @@ def create_app(*, storage_dir: Path) -> Flask:
                 allow_insecure_ssl=allow_insecure_ssl,
             )
             instance_files = load_instance_files(instance_paths, rdf_format=rdf_format)
+            saved_views = load_views(views_path) if views_path else []
             stats = render_interactive_graph(
                 closure,
                 output_path,
                 label_mode=label_mode,
                 include_mandala=include_mandala,
                 instance_files=instance_files,
+                views=saved_views,
             )
         except Exception as exc:
             rmtree(run_dir, ignore_errors=True)
@@ -195,6 +204,7 @@ def create_app(*, storage_dir: Path) -> Flask:
             allow_insecure_ssl=allow_insecure_ssl,
             include_mandala=include_mandala,
             instance_names=[instance_file.name for instance_file in instance_files],
+            view_names=[str(view["name"]) for view in saved_views],
             stats=stats,
             warnings=closure.errors,
             created_at=time(),
@@ -469,6 +479,10 @@ HOME_TEMPLATE = """
           <input id="instance_files" type="file" name="instance_files" multiple />
         </div>
         <div>
+          <label for="views_file">Saved views (optional JSON)</label>
+          <input id="views_file" type="file" name="views_file" accept=".json,application/json" />
+        </div>
+        <div>
           <button type="submit">Render Graph</button>
         </div>
       </form>
@@ -499,6 +513,9 @@ HOME_TEMPLATE = """
         </p>
         {% if result.instance_names %}
           <p><b>Instance files:</b> {{ result.instance_names | join(", ") }}</p>
+        {% endif %}
+        {% if result.view_names %}
+          <p><b>Saved views:</b> {{ result.view_names | join(", ") }}</p>
         {% endif %}
         <div class="stats">
           <div class="stat"><span>Ontologies</span><b>{{ result.stats.ontologies }}</b></div>

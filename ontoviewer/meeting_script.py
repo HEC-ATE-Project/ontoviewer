@@ -11,7 +11,8 @@ reason the mandala script is: JavaScript braces would all have to be doubled.
 The existing code calls into this layer at four points, and nowhere else:
 
 * ``meetingExtraHiddenNodeIds()`` from ``hiddenClassIds``;
-* ``meetingAdjustEdge(edge, next)`` from ``refreshEdgeVisibility``;
+* ``meetingAdjustEdge(edge, next)`` and ``meetingSyncClusterEdges()`` from
+  ``refreshEdgeVisibility``;
 * ``meetingDecorateNodes()`` after ``applyNodeStyle`` / ``refreshSearchHighlight``;
 * ``meetingDecorateMandala(state)`` after each mandala rebuild;
 * ``meetingToggleFocusSeed(nodeId)`` on shift-click;
@@ -86,6 +87,50 @@ MEETING_STYLE = """
   background: var(--ov-button-bg-active);
   border-color: #2563eb;
   font-weight: 600;
+}
+#ontoviewer-views-bar {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 998;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: calc(100vw - 392px);
+  font-family: sans-serif;
+}
+#ontoviewer-views-bar:empty {
+  display: none;
+}
+#ontoviewer-views-bar button {
+  padding: 5px 10px;
+  border: 1px solid var(--ov-border-strong);
+  border-radius: 8px;
+  background: var(--ov-panel-bg);
+  color: var(--ov-button-text);
+  font-size: 13px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px var(--ov-shadow);
+}
+#ontoviewer-views-bar button.ontoviewer-meeting-on {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+}
+#ontoviewer-views-bar kbd {
+  margin-right: 6px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.75;
+}
+@media (max-width: 1100px) {
+  #ontoviewer-views-bar {
+    max-width: calc(100vw - 16px);
+  }
 }
 .ontoviewer-node-diamond {
   display: inline-block;
@@ -166,6 +211,22 @@ MEETING_SCRIPT = r"""
       meetingProperties[key].count += 1;
       if (edge.isBridge) { meetingBridgeCount += 1; }
     }
+  });
+
+  // ---- Saved views ---------------------------------------------------------
+  const meetingViews = Array.isArray(meetingData.views) ? meetingData.views : [];
+  let meetingCurrentViewIndex = -1;
+  // Lower-cased name -> node ids, so views can name nodes by IRI, raw label or
+  // human label without caring about case.
+  const meetingNodeIdsByName = {};
+  network.body.data.nodes.forEach((node) => {
+    if (!node.isClassNode) { return; }
+    [node.id, node.rawLabel, node.humanLabel].forEach((name) => {
+      if (!name) { return; }
+      const key = String(name).toLowerCase();
+      if (!meetingNodeIdsByName[key]) { meetingNodeIdsByName[key] = []; }
+      if (meetingNodeIdsByName[key].indexOf(node.id) < 0) { meetingNodeIdsByName[key].push(node.id); }
+    });
   });
 
   function meetingText(en, fr) {
@@ -251,6 +312,42 @@ MEETING_SCRIPT = r"""
       }
     }
     return next;
+  }
+
+  // A folded module replaces the edges that reach into it with stand-ins that
+  // vis-network creates once and never refreshes. Copy onto each stand-in the
+  // visibility and dimming of the edges it stands for.
+  function meetingSyncClusterEdges() {
+    if (viewMode !== "graph" || clusterIds.size === 0) { return; }
+    const edgesDs = network.body.data.edges;
+    const resolve = function(edgeId, seen) {
+      const item = edgesDs.get(edgeId);
+      if (item) { return [item]; }
+      const inner = network.body.edges[edgeId];
+      if (!inner || seen[edgeId] || !Array.isArray(inner.clusteringEdgeReplacingIds)) { return []; }
+      seen[edgeId] = true;
+      let found = [];
+      inner.clusteringEdgeReplacingIds.forEach((id) => { found = found.concat(resolve(id, seen)); });
+      return found;
+    };
+    let changed = false;
+    Object.keys(network.body.edges).forEach((edgeId) => {
+      const inner = network.body.edges[edgeId];
+      if (!Array.isArray(inner.clusteringEdgeReplacingIds) || inner.clusteringEdgeReplacingIds.length === 0) { return; }
+      const bases = resolve(edgeId, {});
+      if (bases.length === 0) { return; }
+      const shown = bases.filter((base) => !base.hidden);
+      const reference = shown[0] || bases[0];
+      const dimmed = shown.length > 0 && shown.every((base) => {
+        return base.color && typeof base.color === "object" && base.color.opacity < 1;
+      });
+      const colour = reference.color && typeof reference.color === "object" ? reference.color.color : reference.color;
+      const options = { hidden: shown.length === 0, color: { color: colour, opacity: dimmed ? 0.06 : 1 } };
+      if (reference.font) { options.font = reference.font; }
+      inner.setOptions(options);
+      changed = true;
+    });
+    if (changed) { network.redraw(); }
   }
 
   function meetingRecomputeLit() {
@@ -586,9 +683,204 @@ MEETING_SCRIPT = r"""
     meetingRelationsListOpen = Boolean(open);
   };
 
+  function meetingResolveNodeIds(names) {
+    const ids = [];
+    (names || []).forEach((name) => {
+      (meetingNodeIdsByName[String(name).toLowerCase()] || []).forEach((id) => {
+        if (ids.indexOf(id) < 0) { ids.push(id); }
+      });
+    });
+    return ids;
+  }
+
+  function meetingStripExtension(name) {
+    return String(name).replace(/\.[a-z0-9]+$/i, "");
+  }
+
+  // Ontology groups (modules) named by short label, with or without extension.
+  function meetingResolveGroupIds(names) {
+    const wanted = (names || []).map((name) => String(name).toLowerCase());
+    const ids = [];
+    Object.keys(groupLabels).forEach((groupId) => {
+      const label = String(groupLabels[groupId]).toLowerCase();
+      if (wanted.indexOf(label) >= 0 || wanted.indexOf(meetingStripExtension(label)) >= 0) { ids.push(groupId); }
+    });
+    network.body.data.nodes.forEach((node) => {
+      if (node.isOntologyNode && wanted.indexOf(String(node.ontologyIri).toLowerCase()) >= 0
+          && ids.indexOf(node.ontologyGroup) < 0) {
+        ids.push(node.ontologyGroup);
+      }
+    });
+    return ids;
+  }
+
+  function meetingViewCollapsedGroups(view) {
+    const modules = view.modules || {};
+    const collapsed = meetingResolveGroupIds(modules.collapsed);
+    const expanded = meetingResolveGroupIds(modules.expanded);
+    // Only "expanded" given: everything else folds away. Otherwise only the
+    // modules listed as collapsed do.
+    if ((modules.collapsed || []).length === 0 && (modules.expanded || []).length > 0) {
+      return Object.keys(groupLabels).filter((groupId) => expanded.indexOf(groupId) < 0);
+    }
+    return collapsed.filter((groupId) => expanded.indexOf(groupId) < 0);
+  }
+
+  function meetingApplyViewInstances(view) {
+    meetingHiddenSources.clear();
+    if (view.instances === null || view.instances === undefined) { return; }
+    const wanted = view.instances.map((name) => String(name).toLowerCase());
+    meetingSourceNames().forEach((source) => {
+      if (source === "") { return; }
+      const lower = source.toLowerCase();
+      if (wanted.indexOf(lower) < 0 && wanted.indexOf(meetingStripExtension(lower)) < 0) {
+        meetingHiddenSources.add(source);
+      }
+    });
+  }
+
+  function meetingApplyViewModules(view, mode) {
+    const collapsed = meetingViewCollapsedGroups(view);
+    if (mode === "mandala") {
+      // The mandala has no folded state: a collapsed module is simply left out.
+      (mandalaData.ontologies || []).forEach((onto) => {
+        let groupId = null;
+        network.body.data.nodes.forEach((node) => {
+          if (node.isOntologyNode && node.ontologyIri === onto.iri) { groupId = node.ontologyGroup; }
+        });
+        if (groupId !== null && collapsed.indexOf(groupId) >= 0) {
+          layerOverrides[onto.iri] = "hidden";
+        } else if (layerOverrides[onto.iri] === "hidden") {
+          delete layerOverrides[onto.iri];
+        }
+      });
+      const sectors = meetingResolveNodeIds(view.sectors);
+      if (sectors.length > 0) {
+        selectedSectors.length = 0;
+        sectors.forEach((id) => {
+          if (mandalaClassById[id] && mandalaEffectiveLayer(mandalaClassById[id]) === "meta") { selectedSectors.push(id); }
+        });
+      }
+      for (let i = selectedSectors.length - 1; i >= 0; i--) {
+        const cls = mandalaClassById[selectedSectors[i]];
+        if (!cls || mandalaEffectiveLayer(cls) !== "meta") { selectedSectors.splice(i, 1); }
+      }
+      renderSectorChips();
+      renderLayerOverrides();
+      return;
+    }
+    let changed = collapsedClassNodes.size > 0;
+    collapsedClassNodes.clear();
+    Array.from(collapsedOntologyGroups).forEach((groupId) => {
+      if (collapsed.indexOf(groupId) < 0) { expandOntologyGroup(groupId); changed = true; }
+    });
+    collapsed.forEach((groupId) => {
+      if (!collapsedOntologyGroups.has(groupId)) {
+        collapseGroup(groupId, groupLabels[groupId] || "Ontology");
+        changed = true;
+      }
+    });
+    if (changed) {
+      applyLabelMode(labelMode);
+      refreshCollapseToggle();
+      refreshOntologyLegendControls();
+      if (mode === "graph") { refreshAfterOntologyToggle(); }
+    }
+  }
+
+  function meetingApplyViewEdges(view, mode) {
+    const edges = view.edges || { mode: "all", properties: [] };
+    const showRelations = edges.mode !== "none";
+    if (mode === "tree") { treePropertyEdgesVisible = showRelations; }
+    if (mode === "graph") { graphPropertyEdgesVisible = showRelations; }
+    meetingBridgesOnly = edges.mode === "bridges";
+    if (edges.mode === "list") {
+      const wanted = (edges.properties || []).map((name) => String(name).toLowerCase());
+      meetingSetHiddenProperties(Object.keys(meetingProperties).filter((key) => {
+        return wanted.indexOf(key.toLowerCase()) < 0
+          && wanted.indexOf(String(meetingProperties[key].label).toLowerCase()) < 0;
+      }));
+    } else {
+      meetingSetHiddenProperties([]);
+    }
+    refreshPropertyToggle();
+  }
+
+  // Switch to a saved view. Everything it needs is already in the page.
+  function meetingApplyView(index) {
+    const view = meetingViews[index];
+    if (!view) { return false; }
+    meetingCurrentViewIndex = index;
+    const mode = view.type === "mandala" && !mandalaEnabled ? "graph" : view.type;
+
+    meetingApplyViewInstances(view);
+    if (mode !== viewMode) { applyViewMode(mode); }
+    meetingApplyViewModules(view, mode);
+    meetingApplyViewEdges(view, mode);
+
+    meetingFocusSeeds.length = 0;
+    meetingResolveNodeIds(view.highlight).forEach((id) => { meetingFocusSeeds.push(id); });
+    meetingFocusDepth = view.depth === 0 || view.depth === 2 ? view.depth : 1;
+    meetingRecomputeLit();
+
+    meetingRefreshGraph();
+    meetingRenderPanel();
+    meetingRenderViewsBar();
+    window.setTimeout(meetingFitToLit, mode === "tree" ? 200 : 500);
+    return true;
+  }
+
+  function meetingStepView(direction) {
+    if (meetingViews.length === 0) { return; }
+    const start = meetingCurrentViewIndex < 0 ? (direction > 0 ? -1 : 0) : meetingCurrentViewIndex;
+    meetingApplyView((start + direction + meetingViews.length) % meetingViews.length);
+  }
+
+  function meetingRenderViewsBar() {
+    let bar = document.getElementById("ontoviewer-views-bar");
+    if (!bar) {
+      bar = document.createElement("div");
+      bar.id = "ontoviewer-views-bar";
+      document.body.appendChild(bar);
+    }
+    bar.innerHTML = meetingViews.map((view, index) => {
+      const on = index === meetingCurrentViewIndex ? " class=\"ontoviewer-meeting-on\"" : "";
+      const hint = index < 9 ? "<kbd>" + (index + 1) + "</kbd>" : "";
+      return "<button type=\"button\"" + on + " onclick=\"window.ontoviewerApplyView(" + index + ")\">"
+        + hint + meetingEscape(view.name) + "</button>";
+    }).join("");
+  }
+
+  function meetingTypingTarget(event) {
+    const target = event.target;
+    if (!target || !target.tagName) { return false; }
+    const tag = target.tagName.toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable;
+  }
+
+  function meetingHandleKey(event) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || meetingTypingTarget(event)) {
+      return;
+    }
+    // event.code, not event.key: on an AZERTY keyboard the digit row types
+    // "&", "é", ... unless Shift is held, but the physical key is still Digit1.
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code || "");
+    if (digit && Number(digit[1]) <= meetingViews.length) {
+      event.preventDefault();
+      meetingApplyView(Number(digit[1]) - 1);
+    }
+  }
+
+  window.ontoviewerApplyView = function(index) {
+    meetingApplyView(Number(index));
+  };
+
   // Programmatic entry points, for saved views and for driving the page from
   // the browser console.
   window.ontoviewerMeeting = {
+    applyView: meetingApplyView,
+    stepView: meetingStepView,
+    views: function() { return meetingViews.map((view) => view.name); },
     setFocus: meetingSetFocus,
     setBridgesOnly: function(enabled) {
       meetingSetBridgesOnly(enabled);
@@ -598,6 +890,9 @@ MEETING_SCRIPT = r"""
     state: function() {
       return {
         viewMode: viewMode,
+        view: meetingCurrentViewIndex,
+        collapsed: Array.from(collapsedOntologyGroups).map((groupId) => groupLabels[groupId] || groupId),
+        relationsVisible: currentPropertyEdgesVisible(),
         focus: meetingFocusSeeds.slice(),
         depth: meetingFocusDepth,
         lit: meetingLitNodeIds === null ? null : Array.from(meetingLitNodeIds),
@@ -610,5 +905,19 @@ MEETING_SCRIPT = r"""
 
   function meetingInit() {
     meetingRenderPanel();
+    meetingRenderViewsBar();
+    document.addEventListener("keydown", meetingHandleKey);
+    if (meetingViews.length > 0) {
+      // Wait for the first layout before applying the opening view: folding
+      // modules or leaving the graph view freezes the positions as they are.
+      let opened = false;
+      const openFirstView = function() {
+        if (opened) { return; }
+        opened = true;
+        meetingApplyView(0);
+      };
+      network.once("stabilizationIterationsDone", function() { window.setTimeout(openFirstView, 50); });
+      window.setTimeout(openFirstView, 8000);
+    }
   }
 """

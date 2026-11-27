@@ -14,7 +14,7 @@ from typer.core import TyperCommand
 
 from ontoviewer import __version__
 from ontoviewer.loader import load_ontology_closure
-from ontoviewer.meeting import load_instance_files
+from ontoviewer.meeting import load_instance_files, load_views
 from ontoviewer.update_check import update_notice
 from ontoviewer.visualize import render_interactive_graph
 
@@ -108,6 +108,14 @@ def render(
             "--instances valve.ttl rod.ttl. Put the ontology file before this option."
         ),
     ),
+    views: Optional[Path] = typer.Option(
+        None,
+        "--views",
+        help=(
+            "JSON file of saved views (name, view type, modules, instance file, "
+            "highlighted nodes, edges). Switch between them with keys 1-9 in the page."
+        ),
+    ),
     check_updates: bool = typer.Option(
         True,
         "--check-updates/--no-check-updates",
@@ -128,12 +136,18 @@ def render(
     except Exception as exc:
         typer.echo(f"Could not load instance file: {exc}", err=True)
         raise typer.Exit(code=1)
+    try:
+        saved_views = load_views(views) if views else []
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Could not load views file: {exc}", err=True)
+        raise typer.Exit(code=1)
     stats = render_interactive_graph(
         closure,
         output,
         label_mode=label_mode,
         include_mandala=mandala,
         instance_files=instance_files,
+        views=saved_views,
     )
 
     typer.echo(f"Graph written to: {output.resolve()}")

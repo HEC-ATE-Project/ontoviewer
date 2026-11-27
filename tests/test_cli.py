@@ -321,3 +321,37 @@ def test_render_rejects_an_invalid_views_file(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "Could not load views file" in result.output
     assert 'unknown type "pie"' in result.output
+
+
+def test_render_draws_missing_classes_from_a_csv(tmp_path: Path) -> None:
+    ontology = tmp_path / "onto.ttl"
+    ontology.write_text(
+        """
+@prefix : <http://example.org/o#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+<http://example.org/o> a owl:Ontology .
+:Feature a owl:Class .
+""",
+        encoding="utf-8",
+    )
+    missing = tmp_path / "manques.csv"
+    missing.write_text("nom;module;parent supposé\nThread;o;Feature\nBolt;;Nut\n", encoding="utf-8")
+    output = tmp_path / "out.html"
+
+    result = runner.invoke(
+        cli.app,
+        ["render", str(ontology), "--no-check-updates", "--missing", str(missing), "-o", str(output)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert 'Proposed class "Bolt": unknown parent "Nut"' in result.output
+    html = output.read_text(encoding="utf-8")
+    assert '"id": "ghost:Thread"' in html and '"id": "ghost:Bolt"' in html
+
+    bad = tmp_path / "bad.csv"
+    bad.write_text("Thread;o;Feature\n", encoding="utf-8")
+    result = runner.invoke(
+        cli.app, ["render", str(ontology), "--no-check-updates", "--missing", str(bad)]
+    )
+    assert result.exit_code == 1
+    assert "Could not load missing-classes file" in result.output

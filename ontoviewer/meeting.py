@@ -522,3 +522,197 @@ def d2_score(judgements: Iterable[str]) -> Optional[float]:
     if total == 0:
         return None
     return 5 * (counts["juste"] + 0.5 * counts["ambigu"]) / total
+
+
+# ---------------------------------------------------------------------------
+# Proposed missing classes ("ghost" nodes)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class MissingClass:
+    """A class the ontology lacks, proposed so experts can react to it."""
+
+    name: str
+    module: str = ""
+    parent: str = ""
+
+
+class MissingClassesError(ValueError):
+    """The missing-classes CSV is not usable; the message says why."""
+
+
+_MISSING_NAME_HEADERS = {"nom", "name", "classe", "class"}
+_MISSING_MODULE_HEADERS = {"module"}
+_MISSING_PARENT_HEADERS = {"parent", "parent suppose", "parent_suppose", "supposed parent", "parent class"}
+
+
+def _header_key(text: str) -> str:
+    import unicodedata
+
+    decomposed = unicodedata.normalize("NFD", text or "")
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).strip().lower()
+
+
+def load_missing_classes(path: Path) -> List[MissingClass]:
+    """Read proposed classes from a CSV with columns name, module, parent.
+
+    The header row is required; French or English column names are accepted
+    (``nom``/``name``, ``module``, ``parent supposé``/``parent``), in any order,
+    separated by commas, semicolons or tabs. Only the name is mandatory. Blank
+    lines and repeated names are skipped.
+    """
+    import csv
+
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Missing-classes file does not exist: {path}")
+    text = path.read_text(encoding="utf-8-sig")
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        return []
+
+    delimiter = max((";", ",", "\t"), key=lines[0].count)
+    rows = list(csv.reader(lines, delimiter=delimiter))
+    header = [_header_key(cell) for cell in rows[0]]
+
+    def column(names: Set[str]) -> Optional[int]:
+        for index, cell in enumerate(header):
+            if cell in names:
+                return index
+        return None
+
+    name_column = column(_MISSING_NAME_HEADERS)
+    if name_column is None:
+        raise MissingClassesError(
+            f'{path.name}: the first line must name the columns, with at least "nom" (or "name"); '
+            f"found: {', '.join(rows[0]) or 'nothing'}."
+        )
+    module_column = column(_MISSING_MODULE_HEADERS)
+    parent_column = column(_MISSING_PARENT_HEADERS)
+
+    def cell(row: List[str], index: Optional[int]) -> str:
+        return row[index].strip() if index is not None and index < len(row) else ""
+
+    proposed: List[MissingClass] = []
+    seen: Set[str] = set()
+    for row in rows[1:]:
+        name = cell(row, name_column)
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        proposed.append(
+            MissingClass(name=name, module=cell(row, module_column), parent=cell(row, parent_column))
+        )
+    return proposed
+
+
+@dataclass(frozen=True, slots=True)
+class PlacedMissingClass:
+    """A proposed class resolved against the render: where it goes, under what."""
+
+    node_id: str
+    name: str
+    module_iri: str
+    parent_id: Optional[str]
+
+
+def place_missing_classes(
+    proposed: Sequence[MissingClass],
+    *,
+    module_iris: Mapping[str, str],
+    class_ids: Mapping[str, str],
+    class_owner: Mapping[str, str],
+    default_module_iri: str,
+) -> Tuple[List[PlacedMissingClass], List[str]]:
+    """Attach each proposed class to a module and, when it resolves, a parent.
+
+    ``module_iris`` and ``class_ids`` map lower-cased names to ontology IRIs and
+    class IRIs. A parent may be an existing class or another proposed class. A
+    proposal without a module inherits its parent's; one that names an unknown
+    module or parent is still drawn (in the default module, without a parent)
+    and reported, so a typo never silently drops a proposal. A proposal whose
+    name is already a class of the ontology is skipped: it is not missing.
+    """
+    warnings: List[str] = []
+    kept = []
+    for item in proposed:
+        if item.name.lower() in class_ids:
+            warnings.append(f'Proposed class "{item.name}" already exists in the ontology; skipped.')
+            continue
+        kept.append(item)
+
+    ghost_ids = {item.name.lower(): f"ghost:{item.name}" for item in kept}
+    module_of: Dict[str, str] = {}
+    parent_of: Dict[str, Optional[str]] = {}
+
+    for item in kept:
+        node_id = ghost_ids[item.name.lower()]
+        parent_id: Optional[str] = None
+        if item.parent:
+            parent_key = item.parent.lower()
+            parent_id = class_ids.get(parent_key) or ghost_ids.get(parent_key)
+            if parent_id is None or parent_id == node_id:
+                parent_id = None
+                warnings.append(
+                    f'Proposed class "{item.name}": unknown parent "{item.parent}"; drawn without a parent.'
+                )
+        parent_of[node_id] = parent_id
+
+        module_iri = ""
+        if item.module:
+            module_iri = module_iris.get(item.module.lower(), "")
+            if not module_iri:
+                warnings.append(
+                    f'Proposed class "{item.name}": unknown module "{item.module}"; '
+                    "placed with its parent, or in the root ontology."
+                )
+        module_of[node_id] = module_iri
+
+    def resolve_module(node_id: str, trail: Set[str]) -> str:
+        if module_of.get(node_id):
+            return module_of[node_id]
+        parent_id = parent_of.get(node_id)
+        if parent_id is None or parent_id in trail:
+            return default_module_iri
+        if parent_id in parent_of:  # the parent is itself a proposal
+            return resolve_module(parent_id, trail | {node_id})
+        return class_owner.get(parent_id, default_module_iri)
+
+    placed = [
+        PlacedMissingClass(
+            node_id=ghost_ids[item.name.lower()],
+            name=item.name,
+            module_iri=resolve_module(ghost_ids[item.name.lower()], set()),
+            parent_id=parent_of[ghost_ids[item.name.lower()]],
+        )
+        for item in kept
+    ]
+    return _without_parent_cycles(placed, warnings), warnings
+
+
+def _without_parent_cycles(
+    placed: List[PlacedMissingClass], warnings: List[str]
+) -> List[PlacedMissingClass]:
+    """Detach proposals whose parents loop back on themselves (A under B under A)."""
+    parent_of = {item.node_id: item.parent_id for item in placed}
+    result: List[PlacedMissingClass] = []
+    for item in placed:
+        seen = {item.node_id}
+        cursor = item.parent_id
+        looped = False
+        while cursor is not None and cursor in parent_of:
+            if cursor in seen:
+                looped = True
+                break
+            seen.add(cursor)
+            cursor = parent_of[cursor]
+        if looped:
+            warnings.append(
+                f'Proposed class "{item.name}": its parents form a loop; drawn without a parent.'
+            )
+            parent_of[item.node_id] = None
+            result.append(PlacedMissingClass(item.node_id, item.name, item.module_iri, None))
+        else:
+            result.append(item)
+    return result

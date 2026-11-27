@@ -18,11 +18,13 @@ from ontoviewer.labels import preferred_annotation_label
 from ontoviewer.mandala import mandala_payload
 from ontoviewer.meeting import (
     InstanceFile,
+    MissingClass,
     capture_grid_vocabulary,
     check_views,
     collect_individual_relations,
     collect_individuals,
     find_bridge_edges,
+    place_missing_classes,
     primary_type,
 )
 from ontoviewer.meeting_script import (
@@ -82,6 +84,8 @@ TREE_ARROW_TAIL = 18.0
 TREE_BRANCH_LANE_GAP = 12.0
 GRAPH_LABEL_WRAP = 22
 
+GHOST_FILL = "rgba(148, 163, 184, 0.14)"
+GHOST_DASHES = [6, 4]
 INDIVIDUAL_FILL = "#fde68a"
 INDIVIDUAL_TYPE_EDGE_COLOR = "#a855f7"
 INDIVIDUAL_RELATION_EDGE_COLOR = "#0d9488"
@@ -718,6 +722,7 @@ def render_interactive_graph(
     instance_files: Sequence[InstanceFile] = (),
     views: Sequence[Mapping[str, object]] = (),
     meeting_mode: bool = False,
+    missing_classes: Sequence[MissingClass] = (),
 ) -> Dict[str, int]:
     """Render an interactive HTML graph with ontology-aware colors and clustering controls.
 
@@ -729,6 +734,11 @@ def render_interactive_graph(
     embedded as-is and applied in the browser. References they make to modules,
     classes, files or relations that do not exist are appended to
     ``closure.errors``, which callers already report as warnings.
+
+    ``missing_classes`` are classes proposed as missing. They are drawn as dashed
+    "ghost" nodes in the graph and family-tree views, under their supposed parent
+    and in their module, and are never counted as classes. Proposals that cannot
+    be placed as written are reported in ``closure.errors`` too.
 
     ``meeting_mode`` opens the page in presentation mode (large text, dark
     theme, human labels, French interface); it can also be toggled in the page.
@@ -956,19 +966,42 @@ def render_interactive_graph(
         + [(relation.source_iri, relation.target_iri) for relation in individual_relations],
         node_owner,
     )
-    tree_nodes = class_nodes | set(individuals)
+    class_ids_by_name: Dict[str, str] = {}
+    for cls in sorted(class_nodes):
+        for name in (cls, _short_label(cls), class_display_labels.get(cls, "")):
+            if name:
+                class_ids_by_name.setdefault(name.lower(), cls)
+    module_iris_by_name: Dict[str, str] = {}
+    for iri in ontology_ids:
+        for name in (iri, _short_label(iri), _short_label(iri).rsplit(".", 1)[0]):
+            module_iris_by_name.setdefault(name.lower(), iri)
+    ghosts, ghost_warnings = place_missing_classes(
+        missing_classes,
+        module_iris=module_iris_by_name,
+        class_ids=class_ids_by_name,
+        class_owner=class_owner,
+        default_module_iri=closure.root_iri,
+    )
+    closure.errors.extend(ghost_warnings)
+    ghost_owner = {ghost.node_id: ghost.module_iri for ghost in ghosts}
+    ghost_labels = {ghost.node_id: ghost.name for ghost in ghosts}
+
+    tree_nodes = class_nodes | set(individuals) | set(ghost_owner)
     tree_positions, tree_rows = _compute_tree_layout(
         ontology_ids=ontology_ids,
         ontology_level=ontology_level,
         class_nodes=tree_nodes,
         subclass_pairs=subclass_pairs
-        | {(iri, primary) for iri, primary in individual_primary_type.items() if primary},
-        class_owner={**class_owner, **individual_owner},
-        class_display_labels={**class_display_labels, **individual_display_labels},
+        | {(iri, primary) for iri, primary in individual_primary_type.items() if primary}
+        | {(ghost.node_id, ghost.parent_id) for ghost in ghosts if ghost.parent_id},
+        class_owner={**class_owner, **individual_owner, **ghost_owner},
+        class_display_labels={**class_display_labels, **individual_display_labels, **ghost_labels},
     )
-    displayed_tree_children: Dict[str, list[str]] = {cls: [] for cls in class_nodes}
+    displayed_tree_children: Dict[str, list[str]] = {
+        node_id: [] for node_id in class_nodes | set(ghost_owner)
+    }
     for parent_id, child_ids in tree_rows:
-        if parent_id not in class_nodes:
+        if parent_id not in displayed_tree_children:
             continue
         displayed_tree_children[parent_id] = [child_id for child_id in child_ids if child_id in tree_nodes]
 
@@ -1018,6 +1051,89 @@ def render_interactive_graph(
             net.add_edge(
                 f"ont:{owner}",
                 cls,
+                edgeType="layout-root",
+                hidden=True,
+                physics=True,
+                length=240,
+            )
+
+    ghost_level: Dict[str, int] = {}
+
+    def level_of_ghost(ghost_id: str, parent_id: Optional[str], depth: int = 0) -> int:
+        if parent_id is None or depth > len(ghosts):
+            return ontology_level.get(ghost_owner[ghost_id], 0) + 1
+        if parent_id in class_level:
+            return class_level[parent_id] + 1
+        parent = next((g for g in ghosts if g.node_id == parent_id), None)
+        return level_of_ghost(parent_id, parent.parent_id if parent else None, depth + 1) + 1
+
+    for ghost in ghosts:
+        ghost_level[ghost.node_id] = level_of_ghost(ghost.node_id, ghost.parent_id)
+        owner = ghost.module_iri
+        net.add_node(
+            ghost.node_id,
+            label=_wrap_label_text(ghost.name, GRAPH_LABEL_WRAP),
+            title=f"{ghost.name}\nproposed class (not in the ontology)",
+            color={"background": GHOST_FILL, "border": ontology_color.get(owner, "#9ca3af")},
+            shape="dot",
+            size=16,
+            borderWidth=2,
+            shapeProperties={"borderDashes": GHOST_DASHES},
+            # Like individuals, proposals ride on the class-node plumbing.
+            isClassNode=True,
+            isGhostNode=True,
+            humanLabel=ghost.name,
+            rawLabel=ghost.name,
+            ontologyGroup=ontology_group.get(owner, "unknown"),
+            ontologyIri=owner,
+            level=ghost_level[ghost.node_id],
+            treeX=tree_positions.get(ghost.node_id, (0.0, 0.0))[0],
+            treeY=tree_positions.get(ghost.node_id, (0.0, 0.0))[1],
+            treeChildren=displayed_tree_children.get(ghost.node_id, []),
+        )
+        if ghost.parent_id:
+            net.add_edge(
+                ghost.node_id,
+                ghost.parent_id,
+                title="proposed subClassOf",
+                color="#2563eb",
+                width=1.6,
+                dashes=GHOST_DASHES,
+                edgeType="subclass",
+                isGhostEdge=True,
+                semanticFrom=ghost.node_id,
+                semanticTo=ghost.parent_id,
+                treeFrom=ghost.parent_id,
+                treeTo=ghost.node_id,
+                physics=False,
+            )
+            net.add_edge(
+                ghost.node_id,
+                ghost.parent_id,
+                edgeType="layout-subclass",
+                hidden=True,
+                physics=True,
+                length=120,
+            )
+        elif owner:
+            net.add_edge(
+                f"ont:{owner}",
+                ghost.node_id,
+                color="#94a3b8",
+                dashes=True,
+                width=1,
+                title="proposed in ontology",
+                edgeType="ontology-membership",
+                semanticFrom=f"ont:{owner}",
+                semanticTo=ghost.node_id,
+                treeFrom=f"ont:{owner}",
+                treeTo=ghost.node_id,
+                physics=False,
+                hidden=True,
+            )
+            net.add_edge(
+                f"ont:{owner}",
+                ghost.node_id,
                 edgeType="layout-root",
                 hidden=True,
                 physics=True,
@@ -1301,6 +1417,7 @@ def render_interactive_graph(
                         _short_label(iri),
                         class_display_labels.get(iri, ""),
                         individual_display_labels.get(iri, ""),
+                        ghost_labels.get(iri, ""),
                     )
                 ],
                 instance_sources=[instance_file.name for instance_file in instance_files],
@@ -1321,6 +1438,7 @@ def render_interactive_graph(
         "individual_relations": len(individual_relations),
         "relations": rendered_relations,
         "bridges": len(bridge_pairs),
+        "missing_classes": len(ghosts),
         "imports": len(canonical_import_edges),
         "unresolved_imports": len(unresolved_import_targets),
     }
@@ -3293,7 +3411,7 @@ html, body {{
     }}
     let clusterColor = "#f3f4f6";
     network.body.data.nodes.forEach((node) => {{
-      if (node.ontologyGroup === groupId && node.isClassNode && !node.isIndividualNode && node.color) {{
+      if (node.ontologyGroup === groupId && node.isClassNode && !node.isIndividualNode && !node.isGhostNode && node.color) {{
         clusterColor = node.color;
       }}
     }});

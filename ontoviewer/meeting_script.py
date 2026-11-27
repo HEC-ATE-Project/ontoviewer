@@ -518,6 +518,16 @@ body.ontoviewer-meeting #ontoviewer-annotation-counter {
   border: 2px solid #64748b;
   vertical-align: middle;
 }
+.ontoviewer-node-ghost {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin: 0 3px;
+  border: 2px dashed #64748b;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.14);
+  vertical-align: middle;
+}
 .ontoviewer-line-instance-type {
   border-top-color: #a855f7 !important;
   border-top-style: dotted !important;
@@ -608,6 +618,11 @@ MEETING_SCRIPT = r"""
       if (meetingNodeIdsByName[key].indexOf(node.id) < 0) { meetingNodeIdsByName[key].push(node.id); }
     });
   });
+
+  // ---- Proposed (missing) classes -----------------------------------------
+  let meetingGhostCount = 0;
+  let meetingGhostsHidden = false;
+  network.body.data.nodes.forEach((node) => { if (node.isGhostNode) { meetingGhostCount += 1; } });
 
   function meetingText(en, fr) {
     return meetingMode ? fr : en;
@@ -715,10 +730,14 @@ MEETING_SCRIPT = r"""
   // Nodes the meeting layer hides on top of the regular fold/collapse rules.
   function meetingExtraHiddenNodeIds() {
     const hidden = [];
-    if (meetingHiddenSources.size === 0) { return hidden; }
-    Object.keys(meetingSourcesByIndividual).forEach((nodeId) => {
-      if (!meetingIndividualVisible(nodeId)) { hidden.push(nodeId); }
-    });
+    if (meetingHiddenSources.size > 0) {
+      Object.keys(meetingSourcesByIndividual).forEach((nodeId) => {
+        if (!meetingIndividualVisible(nodeId)) { hidden.push(nodeId); }
+      });
+    }
+    if (meetingGhostsHidden) {
+      network.body.data.nodes.forEach((node) => { if (node.isGhostNode) { hidden.push(node.id); } });
+    }
     return hidden;
   }
 
@@ -890,6 +909,15 @@ MEETING_SCRIPT = r"""
           update.size = 12 * graphScale;
           update.borderWidth = 2 + emphasis;
         }
+        if (extraHidden.has(node.id)) {
+          update.hidden = true;
+          update.physics = false;
+        }
+      } else if (node.isGhostNode) {
+        // Proposed classes keep a dashed outline in both layouts.
+        update.shapeProperties = { borderDashes: [6, 4] };
+        update.borderWidth = 2 + emphasis;
+        if (!tree) { update.size = 16 * graphScale; }
         if (extraHidden.has(node.id)) {
           update.hidden = true;
           update.physics = false;
@@ -1099,10 +1127,28 @@ MEETING_SCRIPT = r"""
       + meetingText("relation between individuals", "relation entre individus") + "</div>";
   }
 
+  function meetingGhostsPanelHtml() {
+    if (meetingGhostCount === 0) { return ""; }
+    return "<hr /><div class=\"ontoviewer-legend-title\">" + meetingText("Proposed classes", "Classes proposées") + "</div>"
+      + "<label class=\"ontoviewer-meeting-check\"><input type=\"checkbox\"" + (meetingGhostsHidden ? "" : " checked")
+      + " onchange=\"window.ontoviewerSetGhostsVisible(this.checked)\" /><span>"
+      + meetingText("Show the classes proposed as missing", "Afficher les classes proposées comme manquantes")
+      + "</span><span class=\"ontoviewer-meeting-count\">" + meetingGhostCount + "</span></label>"
+      + "<div class=\"ontoviewer-legend-row\"><span class=\"ontoviewer-node-ghost\"></span> "
+      + meetingText("Proposed class, not in the ontology (dashed outline)",
+                    "Classe proposée, absente de l'ontologie (contour en pointillés)") + "</div>";
+  }
+
+  window.ontoviewerSetGhostsVisible = function(visible) {
+    meetingGhostsHidden = !visible;
+    meetingRefreshGraph();
+  };
+
   function meetingRenderPanel() {
     const panel = document.getElementById("ontoviewer-meeting-panel");
     if (!panel) { return; }
     panel.innerHTML = meetingHighlightPanelHtml() + meetingRelationsPanelHtml() + meetingInstancesPanelHtml()
+      + meetingGhostsPanelHtml()
       + meetingAnnotationsPanelHtml() + meetingShortcutsPanelHtml();
   }
 

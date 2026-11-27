@@ -14,7 +14,7 @@ from typer.core import TyperCommand
 
 from ontoviewer import __version__
 from ontoviewer.loader import load_ontology_closure
-from ontoviewer.meeting import load_instance_files, load_views
+from ontoviewer.meeting import load_instance_files, load_missing_classes, load_views
 from ontoviewer.update_check import update_notice
 from ontoviewer.visualize import render_interactive_graph
 
@@ -116,6 +116,14 @@ def render(
             "highlighted nodes, edges). Switch between them with keys 1-9 in the page."
         ),
     ),
+    missing: Optional[Path] = typer.Option(
+        None,
+        "--missing",
+        help=(
+            "CSV of classes proposed as missing (columns: nom, module, parent supposé). "
+            "They are drawn as dashed ghost nodes for the experts to react to."
+        ),
+    ),
     meeting: bool = typer.Option(
         False,
         "--meeting/--no-meeting",
@@ -149,6 +157,11 @@ def render(
     except (OSError, ValueError) as exc:
         typer.echo(f"Could not load views file: {exc}", err=True)
         raise typer.Exit(code=1)
+    try:
+        missing_classes = load_missing_classes(missing) if missing else []
+    except (OSError, ValueError) as exc:
+        typer.echo(f"Could not load missing-classes file: {exc}", err=True)
+        raise typer.Exit(code=1)
     stats = render_interactive_graph(
         closure,
         output,
@@ -157,6 +170,7 @@ def render(
         instance_files=instance_files,
         views=saved_views,
         meeting_mode=meeting,
+        missing_classes=missing_classes,
     )
 
     typer.echo(f"Graph written to: {output.resolve()}")

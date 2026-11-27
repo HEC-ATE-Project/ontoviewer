@@ -201,3 +201,38 @@ def test_render_passes_the_meeting_mode_checkbox(tmp_path: Path, monkeypatch) ->
     page = client.get(response.headers["Location"]).get_data(as_text=True)
     assert re.search(r'name="meeting_mode"[^>]*checked', page, re.S)
     assert "allowfullscreen" in page
+
+
+def test_render_reads_an_uploaded_missing_classes_file(tmp_path: Path, monkeypatch) -> None:
+    recorded = {}
+
+    def fake_render_interactive_graph(_closure, output_path: Path, **kwargs):
+        recorded["missing"] = [(item.name, item.module, item.parent) for item in kwargs["missing_classes"]]
+        output_path.write_text("<html><body>graph</body></html>", encoding="utf-8")
+        return {
+            "ontologies": 1,
+            "ontology_refs": 1,
+            "classes": 1,
+            "individuals": 0,
+            "relations": 0,
+            "imports": 0,
+            "unresolved_imports": 0,
+        }
+
+    monkeypatch.setattr(
+        "ontoviewer.webapp.load_ontology_closure", lambda *a, **k: SimpleNamespace(errors=[])
+    )
+    monkeypatch.setattr("ontoviewer.webapp.render_interactive_graph", fake_render_interactive_graph)
+    client = create_app(storage_dir=tmp_path / "storage").test_client()
+
+    response = client.post(
+        "/render",
+        data={
+            "ontology_file": (BytesIO(b"@prefix ex: <http://example.org/> ."), "onto.ttl"),
+            "missing_file": (BytesIO("nom;module;parent\nThread;design;Feature\n".encode()), "manques.csv"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    assert recorded["missing"] == [("Thread", "design", "Feature")]

@@ -11,7 +11,7 @@ from flask import Flask, abort, redirect, render_template_string, request, send_
 from werkzeug.utils import secure_filename
 
 from ontoviewer.loader import load_ontology_closure
-from ontoviewer.meeting import load_instance_files, load_views
+from ontoviewer.meeting import load_instance_files, load_missing_classes, load_views
 from ontoviewer.visualize import LabelMode, render_interactive_graph
 
 MAX_STORED_RENDERS = 20
@@ -171,6 +171,12 @@ def create_app(*, storage_dir: Path) -> Flask:
             views_path = run_dir / "views.json"
             views_upload.save(views_path)
 
+        missing_path: Optional[Path] = None
+        missing_upload = request.files.get("missing_file")
+        if missing_upload is not None and missing_upload.filename:
+            missing_path = run_dir / "missing_classes.csv"
+            missing_upload.save(missing_path)
+
         try:
             closure = load_ontology_closure(
                 input_path,
@@ -180,6 +186,7 @@ def create_app(*, storage_dir: Path) -> Flask:
             )
             instance_files = load_instance_files(instance_paths, rdf_format=rdf_format)
             saved_views = load_views(views_path) if views_path else []
+            missing_classes = load_missing_classes(missing_path) if missing_path else []
             stats = render_interactive_graph(
                 closure,
                 output_path,
@@ -188,6 +195,7 @@ def create_app(*, storage_dir: Path) -> Flask:
                 instance_files=instance_files,
                 views=saved_views,
                 meeting_mode=meeting_mode,
+                missing_classes=missing_classes,
             )
         except Exception as exc:
             rmtree(run_dir, ignore_errors=True)
@@ -482,6 +490,10 @@ HOME_TEMPLATE = """
             />
             Include the layered mandala view (adds the ~640 KB three.js runtime to the HTML)
           </label>
+        </div>
+        <div>
+          <label for="missing_file">Proposed missing classes (optional CSV: nom, module, parent)</label>
+          <input id="missing_file" type="file" name="missing_file" accept=".csv,text/csv" />
         </div>
         <div>
           <label for="meeting_mode">Meeting mode</label>

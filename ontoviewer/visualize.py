@@ -18,6 +18,7 @@ from ontoviewer.labels import preferred_annotation_label
 from ontoviewer.mandala import mandala_payload
 from ontoviewer.meeting import (
     InstanceFile,
+    capture_grid_vocabulary,
     check_views,
     collect_individual_relations,
     collect_individuals,
@@ -763,7 +764,11 @@ def render_interactive_graph(
           "interaction": {
             "hover": true,
             "navigationButtons": true,
-            "keyboard": true,
+            "keyboard": {
+              "enabled": true,
+              "bindToWindow": false,
+              "autoFocus": false
+            },
             "hideEdgesOnDrag": true
           },
           "layout": {
@@ -1267,6 +1272,10 @@ def render_interactive_graph(
             "instanceSources": [instance_file.name for instance_file in instance_files],
             "views": [dict(view) for view in views],
             "meeting": bool(meeting_mode),
+            # Annotations are kept per ontology, so a page rendered again from
+            # the same ontology finds the session's annotations back.
+            "storageKey": closure.root_iri,
+            "captureGrid": capture_grid_vocabulary(),
             "frenchUi": UI_FRENCH,
             "frenchUiPrefixes": UI_FRENCH_PREFIXES,
         },

@@ -387,3 +387,138 @@ def check_views(
 
 def _lowered(names: Iterable[str]) -> Set[str]:
     return {name.lower() for name in names if name}
+
+
+# ---------------------------------------------------------------------------
+# Capture grid (annotations taken during the session)
+# ---------------------------------------------------------------------------
+#
+# The page writes the CSV itself, since it has to work in a room with no server.
+# The vocabulary and the column order are defined once, here, and handed to the
+# page; the functions below are the reference the page's export mirrors.
+
+CAPTURE_GRID_COLUMNS = (
+    "ID",
+    "Comité",
+    "Pièce",
+    "Élément",
+    "Classe(s) OntoGDT",
+    "Statut",
+    "Jugement",
+    "Type",
+    "Description",
+    "Gravité",
+    "Gommettes",
+)
+# Statut: can OntoGDT express this element at all? (feeds coverage)
+CAPTURE_STATUSES = ("exprimable", "en partie", "non")
+# Jugement: is what is shown correct? (feeds accuracy, and the D2 score)
+CAPTURE_JUDGEMENTS = ("juste", "ambigu", "faux")
+CAPTURE_TYPES = ("élément", "vocabulaire", "pont", "règle")
+# Gravité: only ranks the fixes after the session, it enters no score.
+CAPTURE_SEVERITIES = ("bloquant", "important", "confort")
+CAPTURE_CSV_DELIMITER = ";"
+# A cell starting with one of these is read as a formula by spreadsheets.
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def capture_grid_vocabulary() -> Dict[str, object]:
+    """The grid's columns and allowed values, as embedded in the page."""
+    return {
+        "columns": list(CAPTURE_GRID_COLUMNS),
+        "statuses": list(CAPTURE_STATUSES),
+        "judgements": list(CAPTURE_JUDGEMENTS),
+        "types": list(CAPTURE_TYPES),
+        "severities": list(CAPTURE_SEVERITIES),
+        "delimiter": CAPTURE_CSV_DELIMITER,
+    }
+
+
+def annotation_id_prefix(committee: str) -> str:
+    """Initial of the committee, unaccented and upper-cased: C, F, M...
+
+    A committee whose name does not start with a letter (or no committee) gets X.
+    """
+    import unicodedata
+
+    stripped = unicodedata.normalize("NFD", committee or "").strip()
+    initial = stripped[:1].upper()
+    return initial if "A" <= initial <= "Z" else "X"
+
+
+def annotation_id(committee: str, number: int) -> str:
+    """``C-01``, ``F-12``...: committee initial and a two-digit sequence number."""
+    return f"{annotation_id_prefix(committee)}-{number:02d}"
+
+
+def _csv_cell(value: object) -> str:
+    text = "" if value is None else str(value)
+    # A comment such as "- manque le diamètre" would otherwise open as a broken
+    # formula in Excel; a leading space keeps it text and stays invisible.
+    if text.startswith(_FORMULA_PREFIXES):
+        text = " " + text
+    return text
+
+
+def capture_grid_rows(annotations: Iterable[Mapping[str, object]]) -> List[List[str]]:
+    """One row per annotation, in the capture grid's column order.
+
+    Each annotation is a mapping with ``id``, ``committee``, ``piece``,
+    ``element``, ``classes`` (a list, or text), ``status``, ``judgement``,
+    ``type``, ``description`` and ``severity``. "Gommettes" is always left
+    empty: it is filled in by hand after the session.
+    """
+    rows: List[List[str]] = []
+    for annotation in annotations:
+        classes = annotation.get("classes", "")
+        if not isinstance(classes, str):
+            classes = ", ".join(str(item) for item in (classes or []))  # type: ignore[union-attr]
+        rows.append(
+            [
+                _csv_cell(annotation.get("id")),
+                _csv_cell(annotation.get("committee")),
+                _csv_cell(annotation.get("piece")),
+                _csv_cell(annotation.get("element")),
+                _csv_cell(classes),
+                _csv_cell(annotation.get("status")),
+                _csv_cell(annotation.get("judgement")),
+                _csv_cell(annotation.get("type")),
+                _csv_cell(annotation.get("description")),
+                _csv_cell(annotation.get("severity")),
+                "",
+            ]
+        )
+    return rows
+
+
+def capture_grid_csv(annotations: Iterable[Mapping[str, object]]) -> str:
+    """The capture grid as CSV text: ``;`` separated, CRLF lines, header first.
+
+    The text does not include the byte-order mark; :func:`write_capture_grid`
+    adds it when writing the file.
+    """
+    import csv
+    import io
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=CAPTURE_CSV_DELIMITER, lineterminator="\r\n")
+    writer.writerow(CAPTURE_GRID_COLUMNS)
+    writer.writerows(capture_grid_rows(annotations))
+    return buffer.getvalue()
+
+
+def write_capture_grid(path: Path, annotations: Iterable[Mapping[str, object]]) -> None:
+    """Write the capture grid as UTF-8 with BOM, so French Excel opens it directly."""
+    Path(path).write_text(capture_grid_csv(annotations), encoding="utf-8-sig", newline="")
+
+
+def d2_score(judgements: Iterable[str]) -> Optional[float]:
+    """Provisional D2 score: ``5 x (J + 0.5 A) / (J + A + F)``, or None without data."""
+    counts = {name: 0 for name in CAPTURE_JUDGEMENTS}
+    for judgement in judgements:
+        if judgement in counts:
+            counts[judgement] += 1
+    total = sum(counts.values())
+    if total == 0:
+        return None
+    return 5 * (counts["juste"] + 0.5 * counts["ambigu"]) / total

@@ -16,6 +16,8 @@ The existing code calls into this layer at four points, and nowhere else:
 * ``meetingDecorateNodes()`` after ``applyNodeStyle`` / ``refreshSearchHighlight``;
 * ``meetingDecorateMandala(state)`` after each mandala rebuild;
 * ``meetingToggleFocusSeed(nodeId)`` on shift-click;
+* ``meetingStorageWarning`` is not a hook: annotations talk to ``localStorage``
+  on their own, always inside try/catch;
 * ``meetingInit()`` once everything else is set up.
 """
 
@@ -340,6 +342,171 @@ body.ontoviewer-meeting #ontoviewer-label-toggle {
   font: inherit;
   font-size: 11px;
   color: var(--ov-text);
+}
+#ontoviewer-annotation-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.45);
+  font-family: sans-serif;
+}
+#ontoviewer-annotation-backdrop.is-open {
+  display: flex;
+}
+#ontoviewer-annotation-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  padding: 16px 18px;
+  border: 1px solid var(--ov-border-strong);
+  border-radius: 12px;
+  background: var(--ov-panel-bg);
+  color: var(--ov-text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+  font-size: 15px;
+}
+#ontoviewer-annotation-dialog h2 {
+  margin: 0 0 2px;
+  font-size: 19px;
+}
+#ontoviewer-annotation-dialog .ontoviewer-annotation-sub {
+  margin: 0 0 10px;
+  color: var(--ov-text-soft);
+  font-size: 13px;
+}
+#ontoviewer-annotation-dialog label {
+  display: block;
+  margin: 8px 0 3px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ov-text-muted);
+}
+#ontoviewer-annotation-dialog input[type="text"],
+#ontoviewer-annotation-dialog select,
+#ontoviewer-annotation-dialog textarea {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--ov-border-strong);
+  border-radius: 8px;
+  background: var(--ov-button-bg);
+  color: var(--ov-text);
+  font-size: 15px;
+}
+#ontoviewer-annotation-dialog textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+.ontoviewer-annotation-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+.ontoviewer-annotation-judgements {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.ontoviewer-annotation-judgements button {
+  padding: 10px 6px;
+  border: 2px solid var(--ov-border-strong);
+  border-radius: 10px;
+  background: var(--ov-button-bg);
+  color: var(--ov-text);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ontoviewer-annotation-judgements button.is-selected {
+  color: #ffffff;
+}
+.ontoviewer-annotation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ontoviewer-annotation-actions button {
+  padding: 8px 14px;
+  border: 1px solid var(--ov-border-strong);
+  border-radius: 8px;
+  background: var(--ov-button-bg);
+  color: var(--ov-button-text);
+  font-size: 15px;
+  cursor: pointer;
+}
+.ontoviewer-annotation-actions button.is-primary {
+  border-color: #2563eb;
+  background: #2563eb;
+  color: #ffffff;
+  font-weight: 600;
+}
+.ontoviewer-annotation-actions button.is-danger {
+  margin-left: auto;
+  color: #dc2626;
+}
+.ontoviewer-annotation-error {
+  min-height: 18px;
+  margin-top: 8px;
+  color: #dc2626;
+  font-size: 13px;
+}
+#ontoviewer-annotation-counter {
+  position: fixed;
+  left: calc((100vw - 360px) / 2);
+  bottom: 10px;
+  z-index: 998;
+  display: none;
+  align-items: center;
+  gap: 12px;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border: 1px solid var(--ov-border-strong);
+  border-radius: 999px;
+  background: var(--ov-panel-bg);
+  color: var(--ov-text);
+  box-shadow: 0 2px 10px var(--ov-shadow);
+  font-family: sans-serif;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#ontoviewer-annotation-counter.is-shown {
+  display: flex;
+}
+body.ontoviewer-panel-collapsed #ontoviewer-annotation-counter {
+  left: 50vw;
+}
+body.ontoviewer-meeting #ontoviewer-annotation-counter {
+  font-size: 18px;
+  padding: 8px 16px;
+}
+#ontoviewer-annotation-counter button {
+  padding: 2px 8px;
+  border: 1px solid var(--ov-border-strong);
+  border-radius: 6px;
+  background: var(--ov-button-bg);
+  color: var(--ov-button-text);
+  font: inherit;
+  cursor: pointer;
+}
+.ontoviewer-dot {
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: baseline;
+}
+@media (max-width: 1100px) {
+  #ontoviewer-annotation-counter {
+    left: 50vw;
+    bottom: 270px;
+  }
+  body.ontoviewer-panel-collapsed #ontoviewer-annotation-counter {
+    bottom: 10px;
+  }
 }
 .ontoviewer-node-diamond {
   display: inline-block;
@@ -740,6 +907,9 @@ MEETING_SCRIPT = r"""
   // Same dimming in the 3D view, applied to the freshly built meshes.
   function meetingDecorateMandala(state) {
     const lit = meetingLitNodeIds;
+    meetingBindMandalaContextMenu(state);
+    const badges = meetingBadgeJudgements();
+    const badgeMeshes = [];
     state.contentGroup.children.forEach((object) => {
       const data = object.userData || {};
       if (!object.material) { return; }
@@ -749,12 +919,24 @@ MEETING_SCRIPT = r"""
         object.material.opacity = dimmed ? 0.1 : 1;
         object.material.depthWrite = !dimmed;
         if (meetingMode) { object.scale.multiplyScalar(1.5); }
+        if (badges[data.node.id] !== undefined) {
+          // The annotation dot: a small flat-coloured sphere just above the node.
+          const badge = new THREE.Mesh(
+            new THREE.SphereGeometry(meetingMode ? 0.02 : 0.014, 10, 10),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(meetingJudgementColor(badges[data.node.id])) })
+          );
+          badge.position.copy(object.position);
+          badge.position.y += meetingMode ? 0.07 : 0.05;
+          badge.userData = { pick: false };
+          badgeMeshes.push(badge);
+        }
       } else if (data.edge) {
         if (data.baseOpacity === undefined) { data.baseOpacity = object.material.opacity; }
         const edgeLit = lit === null || (lit.has(data.edge.from) && lit.has(data.edge.to));
         object.material.opacity = edgeLit ? data.baseOpacity : 0.04;
       }
     });
+    badgeMeshes.forEach((badge) => state.contentGroup.add(badge));
   }
 
   // Re-run the regular visibility pipeline after a meeting-layer change.
@@ -921,7 +1103,7 @@ MEETING_SCRIPT = r"""
     const panel = document.getElementById("ontoviewer-meeting-panel");
     if (!panel) { return; }
     panel.innerHTML = meetingHighlightPanelHtml() + meetingRelationsPanelHtml() + meetingInstancesPanelHtml()
-      + meetingShortcutsPanelHtml();
+      + meetingAnnotationsPanelHtml() + meetingShortcutsPanelHtml();
   }
 
   function meetingSetInstanceSource(source, visible) {
@@ -1124,6 +1306,7 @@ MEETING_SCRIPT = r"""
     meetingRefreshGraph();
     meetingRenderPanel();
     meetingRenderViewsBar();
+    meetingRenderCounter();
     window.setTimeout(meetingFitToLit, mode === "tree" ? 200 : 500);
     return true;
   }
@@ -1208,6 +1391,7 @@ MEETING_SCRIPT = r"""
     meetingRefreshModeButton();
     meetingRenderPanel();
     meetingRenderViewsBar();
+    meetingRenderCounter();
     meetingSetPanelCollapsed(meetingMode);
     meetingRefreshGraph();
   }
@@ -1237,6 +1421,658 @@ MEETING_SCRIPT = r"""
     meetingFitToLit();
   }
 
+  // ---- Annotations ---------------------------------------------------------
+  // One annotation per element, committee and piece. The grid's vocabulary
+  // (columns and allowed values) comes from ontoviewer.meeting; it is French
+  // because it is data bound for the capture grid, whatever the interface says.
+  const meetingGrid = meetingData.captureGrid || {
+    columns: [], statuses: [], judgements: [], types: [], severities: [], delimiter: ";"
+  };
+  const MEETING_JUDGEMENT_COLORS = ["#16a34a", "#f59e0b", "#dc2626"];
+  let meetingAnnotations = [];
+  let meetingStorageWarning = false;
+  const meetingManualContext = { committee: "", piece: "" };
+  let meetingDialogTarget = null;
+  let meetingDialogJudgement = "";
+
+  // Child -> parent as laid out in the family tree, to name a tree connector.
+  const meetingTreeParentOf = {};
+  network.body.data.nodes.forEach((node) => {
+    (Array.isArray(node.treeChildren) ? node.treeChildren : []).forEach((childId) => {
+      meetingTreeParentOf[childId] = node.id;
+    });
+  });
+
+  function meetingJudgementColor(judgement) {
+    const index = meetingGrid.judgements.indexOf(judgement);
+    return MEETING_JUDGEMENT_COLORS[index] || "#64748b";
+  }
+
+  function meetingStorageKey() {
+    return "ontoviewer-annotations:" + (meetingData.storageKey || "default");
+  }
+
+  function meetingLoadAnnotations() {
+    try {
+      const raw = window.localStorage.getItem(meetingStorageKey());
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) {
+        meetingAnnotations = parsed.filter((item) => item && typeof item === "object" && item.targetKey && item.id);
+      }
+    } catch (error) {
+      // No storage (private mode, blocked, corrupt entry): work in memory.
+      meetingStorageWarning = true;
+    }
+  }
+
+  function meetingSaveAnnotations() {
+    try {
+      window.localStorage.setItem(meetingStorageKey(), JSON.stringify(meetingAnnotations));
+      meetingStorageWarning = false;
+    } catch (error) {
+      // Keep going in memory; the counter tells the presenter to export.
+      meetingStorageWarning = true;
+    }
+  }
+
+  function meetingContext() {
+    const view = meetingViews[meetingCurrentViewIndex] || {};
+    return {
+      committee: view.committee || meetingManualContext.committee,
+      piece: view.piece || meetingManualContext.piece
+    };
+  }
+
+  function meetingIdPrefix(committee) {
+    const initial = String(committee || "").normalize("NFD").trim().charAt(0).toUpperCase();
+    return initial >= "A" && initial <= "Z" ? initial : "X";
+  }
+
+  function meetingNextAnnotationId(committee) {
+    const prefix = meetingIdPrefix(committee);
+    let highest = 0;
+    meetingAnnotations.forEach((annotation) => {
+      const match = /^([A-Z])-(\d+)$/.exec(annotation.id || "");
+      if (match && match[1] === prefix) { highest = Math.max(highest, Number(match[2])); }
+    });
+    const next = highest + 1;
+    return prefix + "-" + (next < 10 ? "0" + next : String(next));
+  }
+
+  function meetingClassNamesOf(nodeId) {
+    const node = network.body.data.nodes.get(nodeId);
+    if (!node) { return []; }
+    if (node.isIndividualNode) {
+      return (node.instanceTypes || []).map((typeId) => {
+        const typeNode = network.body.data.nodes.get(typeId);
+        return typeNode ? (typeNode.rawLabel || typeNode.humanLabel || typeId) : typeId;
+      });
+    }
+    return [node.rawLabel || node.humanLabel || nodeId];
+  }
+
+  function meetingHumanLabelOf(nodeId) {
+    const node = network.body.data.nodes.get(nodeId);
+    if (!node) { return nodeId; }
+    return node.humanLabel || node.rawLabel || String(node.label || nodeId).replace(/\n/g, " ");
+  }
+
+  function meetingNodeTarget(nodeId) {
+    const node = network.body.data.nodes.get(nodeId);
+    if (!node || !node.isClassNode) { return null; }
+    return {
+      kind: "node",
+      key: node.id,
+      element: meetingHumanLabelOf(node.id),
+      classes: meetingClassNamesOf(node.id),
+      proposed: Boolean(node.isGhostNode)
+    };
+  }
+
+  // The relation an edge stands for: { from, to, name, label }, or null when
+  // the edge is plumbing (layout springs, module membership, imports...).
+  function meetingEdgeSemantics(edge) {
+    if (!edge) { return null; }
+    if (edge.treeOnly) {
+      if (edge.treeSemanticType === "property") {
+        if (!edge.semanticFrom || !edge.semanticTo) { return null; }
+        return { from: edge.semanticFrom, to: edge.semanticTo, name: edge.treePropertyKey, label: null };
+      }
+      if (edge.treeSemanticType !== "subclass") { return null; }
+      const targets = Array.isArray(edge.treeHighlightTargets) ? edge.treeHighlightTargets : [];
+      if (targets.length !== 1) { return null; }
+      const child = network.body.data.nodes.get(targets[0]);
+      const parentId = meetingTreeParentOf[targets[0]];
+      const parent = parentId ? network.body.data.nodes.get(parentId) : null;
+      if (!child || !parent || !parent.isClassNode) { return null; }
+      return child.isIndividualNode
+        ? { from: child.id, to: parent.id, name: "rdf:type", label: "instance de" }
+        : { from: child.id, to: parent.id, name: "subClassOf", label: "sous-classe de" };
+    }
+    const from = edge.semanticFrom || edge.from;
+    const to = edge.semanticTo || edge.to;
+    if (edge.edgeType === "subclass") { return { from: from, to: to, name: "subClassOf", label: "sous-classe de" }; }
+    if (edge.edgeType === "instance-type") { return { from: from, to: to, name: "rdf:type", label: "instance de" }; }
+    if (edge.edgeType === "property" || edge.edgeType === "instance-property") {
+      return { from: from, to: to, name: edge.rawLabel || edge.humanLabel || "", label: edge.humanLabel || edge.rawLabel };
+    }
+    return null;
+  }
+
+  function meetingEdgeKey(semantics) {
+    return "edge|" + semantics.from + "|" + semantics.name + "|" + semantics.to;
+  }
+
+  function meetingEdgeTarget(edge) {
+    const semantics = meetingEdgeSemantics(edge);
+    if (!semantics) { return null; }
+    const label = semantics.label
+      || (meetingProperties[semantics.name] ? meetingProperties[semantics.name].label : semantics.name);
+    const classes = [];
+    meetingClassNamesOf(semantics.from).concat(meetingClassNamesOf(semantics.to)).forEach((name) => {
+      if (classes.indexOf(name) < 0) { classes.push(name); }
+    });
+    return {
+      kind: "edge",
+      key: meetingEdgeKey(semantics),
+      element: meetingHumanLabelOf(semantics.from) + " \u2014 " + label + " \u2192 " + meetingHumanLabelOf(semantics.to),
+      classes: classes,
+      proposed: false
+    };
+  }
+
+  function meetingFindAnnotation(targetKey, committee, piece) {
+    for (let i = 0; i < meetingAnnotations.length; i++) {
+      const annotation = meetingAnnotations[i];
+      if (annotation.targetKey === targetKey && annotation.committee === committee && annotation.piece === piece) {
+        return annotation;
+      }
+    }
+    return null;
+  }
+
+  // Annotations shown as dots right now: those of the current committee and
+  // piece, or all of them when the view names neither.
+  function meetingAnnotationsInContext() {
+    const context = meetingContext();
+    return meetingAnnotations.filter((annotation) => {
+      return (!context.committee || annotation.committee === context.committee)
+        && (!context.piece || annotation.piece === context.piece);
+    });
+  }
+
+  // targetKey -> the most severe judgement recorded for it in this context.
+  function meetingBadgeJudgements() {
+    const badges = {};
+    meetingAnnotationsInContext().forEach((annotation) => {
+      const current = badges[annotation.targetKey];
+      if (current === undefined
+          || meetingGrid.judgements.indexOf(annotation.judgement) > meetingGrid.judgements.indexOf(current)) {
+        badges[annotation.targetKey] = annotation.judgement;
+      }
+    });
+    return badges;
+  }
+
+  function meetingDrawBadge(ctx, x, y, radius, judgement) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = meetingJudgementColor(judgement);
+    ctx.fill();
+    ctx.lineWidth = radius * 0.28;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+  }
+
+  // Positions of the dots, in network coordinates; shared by the canvas
+  // drawing and the SVG export.
+  function meetingBadgePositions() {
+    const positions = [];
+    if (viewMode === "mandala") { return positions; }
+    const badges = meetingBadgeJudgements();
+    const keys = Object.keys(badges);
+    if (keys.length === 0) { return positions; }
+    const nodesDs = network.body.data.nodes;
+    const shown = function(nodeId) {
+      const node = nodesDs.get(nodeId);
+      return Boolean(node) && !node.hidden && !collapsedOntologyGroups.has(node.ontologyGroup);
+    };
+    let edgeBadges = 0;
+    keys.forEach((key) => {
+      if (key.indexOf("edge|") === 0) { edgeBadges += 1; return; }
+      if (!shown(key)) { return; }
+      const node = nodesDs.get(key);
+      if (viewMode === "graph") {
+        // Dots and diamonds carry their label underneath, so the bounding box
+        // is much wider than the shape: anchor the badge on the shape itself.
+        const centre = network.getPositions([key])[key];
+        const size = Number(node.size) || 16;
+        if (centre) { positions.push({ x: centre.x + size * 0.8, y: centre.y - size * 0.8, judgement: badges[key] }); }
+        return;
+      }
+      const box = network.getBoundingBox(key);
+      if (box) { positions.push({ x: box.right, y: box.top, judgement: badges[key] }); }
+    });
+    if (edgeBadges > 0) {
+      const done = {};
+      network.body.data.edges.forEach((edge) => {
+        if (edge.hidden) { return; }
+        const semantics = meetingEdgeSemantics(edge);
+        if (!semantics) { return; }
+        const key = meetingEdgeKey(semantics);
+        if (badges[key] === undefined || done[key]) { return; }
+        if (!edge.treeOnly && !(shown(edge.from) && shown(edge.to))) { return; }
+        // In the family tree a relation is several segments; prefer the one
+        // carrying the label, which sits mid-way.
+        if (edge.treeOnly && edge.treeSemanticType === "property" && !edge.label) { return; }
+        const ends = network.getPositions([edge.from, edge.to]);
+        if (!ends[edge.from] || !ends[edge.to]) { return; }
+        done[key] = true;
+        positions.push({
+          x: (ends[edge.from].x + ends[edge.to].x) / 2,
+          y: (ends[edge.from].y + ends[edge.to].y) / 2,
+          judgement: badges[key]
+        });
+      });
+    }
+    return positions;
+  }
+
+  function meetingBadgeRadius() {
+    return (meetingMode ? 11 : 8) / Math.max(network.getScale(), 0.05);
+  }
+
+  function meetingDrawBadges(ctx) {
+    const positions = meetingBadgePositions();
+    if (positions.length === 0) { return; }
+    const radius = meetingBadgeRadius();
+    positions.forEach((position) => {
+      meetingDrawBadge(ctx, position.x, position.y, radius, position.judgement);
+    });
+  }
+
+  function meetingCounts(annotations) {
+    const counts = meetingGrid.judgements.map(() => 0);
+    annotations.forEach((annotation) => {
+      const index = meetingGrid.judgements.indexOf(annotation.judgement);
+      if (index >= 0) { counts[index] += 1; }
+    });
+    return counts;
+  }
+
+  // Provisional D2 score: 5 x (J + 0.5 A) / (J + A + F).
+  function meetingD2Score(counts) {
+    const total = counts[0] + counts[1] + counts[2];
+    if (total === 0) { return null; }
+    return 5 * (counts[0] + 0.5 * counts[1]) / total;
+  }
+
+  function meetingFormatScore(score) {
+    if (score === null) { return "\u2013"; }
+    const text = score.toFixed(1);
+    return meetingMode ? text.replace(".", ",") : text;
+  }
+
+  function meetingRenderCounter() {
+    let counter = document.getElementById("ontoviewer-annotation-counter");
+    if (!counter) {
+      counter = document.createElement("div");
+      counter.id = "ontoviewer-annotation-counter";
+      document.body.appendChild(counter);
+    }
+    // The session being scored is the current committee's, across its pieces.
+    const committee = meetingContext().committee;
+    const scope = committee
+      ? meetingAnnotations.filter((annotation) => annotation.committee === committee)
+      : meetingAnnotations;
+    const counts = meetingCounts(scope);
+    const shown = meetingAnnotations.length > 0 || meetingMode;
+    counter.classList.toggle("is-shown", shown);
+    if (!shown) { return; }
+    const parts = meetingGrid.judgements.map((judgement, index) => {
+      return "<span title=\"" + meetingEscape(judgement) + "\"><span class=\"ontoviewer-dot\" style=\"background:"
+        + meetingJudgementColor(judgement) + "\"></span>" + meetingEscape(judgement) + " <b>" + counts[index] + "</b></span>";
+    });
+    counter.innerHTML = "<span>" + meetingEscape(committee || meetingText("Session", "Session")) + "</span>"
+      + parts.join("")
+      + "<span title=\"5 \u00d7 (J + 0,5 A) / (J + A + F)\">" + meetingText("provisional D2", "D2 provisoire")
+      + " <b>" + meetingFormatScore(meetingD2Score(counts)) + " / 5</b></span>"
+      + (meetingStorageWarning
+          ? "<span style=\"color:#dc2626\" title=\"" + meetingText(
+              "The browser refused to store the annotations: export the CSV before closing this page.",
+              "Le navigateur a refusé d'enregistrer les annotations : exportez le CSV avant de fermer la page.")
+            + "\">\u26a0 " + meetingText("not saved", "non enregistré") + "</span>"
+          : "")
+      + "<button type=\"button\" onclick=\"window.ontoviewerExportAnnotations()\">CSV</button>";
+  }
+
+  function meetingAnnotationsChanged() {
+    meetingSaveAnnotations();
+    meetingRenderCounter();
+    meetingRenderPanel();
+    if (viewMode === "mandala") { rebuildMandalaIfActive(); } else { network.redraw(); }
+  }
+
+  // ---- Annotation dialog ----
+  function meetingOptionsHtml(values, selected, allowEmpty) {
+    const options = allowEmpty ? ["<option value=\"\"" + (selected ? "" : " selected") + ">\u2014</option>"] : [];
+    values.forEach((value) => {
+      options.push("<option value=\"" + meetingEscape(value) + "\"" + (value === selected ? " selected" : "") + ">"
+        + meetingEscape(value) + "</option>");
+    });
+    return options.join("");
+  }
+
+  function meetingDialogElement() {
+    let backdrop = document.getElementById("ontoviewer-annotation-backdrop");
+    if (backdrop) { return backdrop; }
+    backdrop = document.createElement("div");
+    backdrop.id = "ontoviewer-annotation-backdrop";
+    backdrop.innerHTML = "<div id=\"ontoviewer-annotation-dialog\" role=\"dialog\" aria-modal=\"true\"></div>";
+    backdrop.addEventListener("mousedown", function(event) {
+      if (event.target === backdrop) { meetingCloseDialog(); }
+    });
+    backdrop.addEventListener("keydown", function(event) {
+      if (event.key === "Escape") {
+        meetingCloseDialog();
+      } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        meetingSaveDialog();
+      }
+      // Nothing typed in the dialog may reach the graph's keyboard shortcuts.
+      event.stopPropagation();
+    });
+    backdrop.addEventListener("contextmenu", function(event) { event.preventDefault(); });
+    document.body.appendChild(backdrop);
+    return backdrop;
+  }
+
+  function meetingDialogIsOpen() {
+    const backdrop = document.getElementById("ontoviewer-annotation-backdrop");
+    return Boolean(backdrop) && backdrop.classList.contains("is-open");
+  }
+
+  function meetingSelectDialogJudgement(judgement) {
+    meetingDialogJudgement = judgement;
+    document.querySelectorAll(".ontoviewer-annotation-judgements button").forEach((button) => {
+      const selected = button.getAttribute("data-judgement") === judgement;
+      button.classList.toggle("is-selected", selected);
+      button.style.background = selected ? meetingJudgementColor(judgement) : "";
+      button.style.borderColor = meetingJudgementColor(button.getAttribute("data-judgement"));
+    });
+  }
+
+  function meetingOpenDialog(target) {
+    if (!target) { return false; }
+    const context = meetingContext();
+    const existing = meetingFindAnnotation(target.key, context.committee, context.piece);
+    meetingDialogTarget = target;
+    const backdrop = meetingDialogElement();
+    const dialog = backdrop.firstChild;
+    const judgementButtons = meetingGrid.judgements.map((judgement) => {
+      return "<button type=\"button\" data-judgement=\"" + meetingEscape(judgement) + "\""
+        + " onclick=\"window.ontoviewerPickJudgement('" + encodeURIComponent(judgement) + "')\">"
+        + meetingEscape(judgement) + "</button>";
+    }).join("");
+    dialog.innerHTML = "<h2>" + meetingEscape(target.element) + "</h2>"
+      + "<p class=\"ontoviewer-annotation-sub\">" + (existing ? meetingEscape(existing.id) + " \u00b7 " : "")
+      + meetingText("OntoGDT class(es): ", "Classe(s) OntoGDT : ") + meetingEscape(target.classes.join(", "))
+      + (target.proposed ? " \u00b7 " + meetingText("proposed class", "classe proposée") : "") + "</p>"
+      + "<div class=\"ontoviewer-annotation-grid\">"
+      + "<div><label for=\"ontoviewer-annotation-committee\">" + meetingText("Committee", "Comité") + "</label>"
+      + "<input type=\"text\" id=\"ontoviewer-annotation-committee\" list=\"ontoviewer-annotation-committees\" value=\""
+      + meetingEscape(existing ? existing.committee : context.committee) + "\" />"
+      + "<datalist id=\"ontoviewer-annotation-committees\"><option value=\"Conception\"></option>"
+      + "<option value=\"Fabrication\"></option><option value=\"Métrologie\"></option></datalist></div>"
+      + "<div><label for=\"ontoviewer-annotation-piece\">" + meetingText("Piece", "Pièce") + "</label>"
+      + "<input type=\"text\" id=\"ontoviewer-annotation-piece\" value=\""
+      + meetingEscape(existing ? existing.piece : context.piece) + "\" /></div></div>"
+      + "<label>" + meetingText("Judgement: is what is shown correct? (required)", "Jugement : ce qui est montré est-il juste ? (obligatoire)") + "</label>"
+      + "<div class=\"ontoviewer-annotation-judgements\">" + judgementButtons + "</div>"
+      + "<div class=\"ontoviewer-annotation-grid\">"
+      + "<div><label for=\"ontoviewer-annotation-type\">" + meetingText("Type (required)", "Type (obligatoire)") + "</label>"
+      + "<select id=\"ontoviewer-annotation-type\">"
+      + meetingOptionsHtml(meetingGrid.types, existing ? existing.type : meetingGrid.types[0], false) + "</select></div>"
+      + "<div><label for=\"ontoviewer-annotation-status\">" + meetingText("Status: can OntoGDT express it?", "Statut : OntoGDT permet-elle de l'exprimer ?") + "</label>"
+      + "<select id=\"ontoviewer-annotation-status\">"
+      + meetingOptionsHtml(meetingGrid.statuses,
+          existing ? existing.status : (target.proposed ? meetingGrid.statuses[meetingGrid.statuses.length - 1] : meetingGrid.statuses[0]),
+          true)
+      + "</select></div></div>"
+      + "<label for=\"ontoviewer-annotation-severity\">" + meetingText("Severity (optional)", "Gravité (facultatif)") + "</label>"
+      + "<select id=\"ontoviewer-annotation-severity\">"
+      + meetingOptionsHtml(meetingGrid.severities, existing ? existing.severity : "", true) + "</select>"
+      + "<label for=\"ontoviewer-annotation-description\">" + meetingText("Comment, in the expert's words (optional)", "Commentaire, avec les mots de l'expert (facultatif)") + "</label>"
+      + "<textarea id=\"ontoviewer-annotation-description\">" + meetingEscape(existing ? existing.description : "") + "</textarea>"
+      + "<div class=\"ontoviewer-annotation-error\" id=\"ontoviewer-annotation-error\"></div>"
+      + "<div class=\"ontoviewer-annotation-actions\">"
+      + "<button type=\"button\" class=\"is-primary\" onclick=\"window.ontoviewerSaveAnnotation()\">"
+      + meetingText("Save (Ctrl+Enter)", "Enregistrer (Ctrl+Entrée)") + "</button>"
+      + "<button type=\"button\" onclick=\"window.ontoviewerCloseAnnotation()\">" + meetingText("Cancel (Esc)", "Annuler (Échap)") + "</button>"
+      + (target.kind === "node"
+          ? "<button type=\"button\" onclick=\"window.ontoviewerHighlightAnnotationTarget()\">"
+            + (meetingFocusSeeds.indexOf(target.key) >= 0 ? meetingText("Remove highlight", "Ne plus mettre en évidence")
+                                                           : meetingText("Highlight", "Mettre en évidence")) + "</button>"
+          : "")
+      + (existing
+          ? "<button type=\"button\" class=\"is-danger\" onclick=\"window.ontoviewerDeleteAnnotation()\">"
+            + meetingText("Delete", "Supprimer") + "</button>"
+          : "")
+      + "</div>";
+    backdrop.classList.add("is-open");
+    meetingSelectDialogJudgement(existing ? existing.judgement : "");
+    const firstButton = dialog.querySelector(".ontoviewer-annotation-judgements button");
+    if (firstButton) { firstButton.focus(); }
+    return true;
+  }
+
+  function meetingCloseDialog() {
+    const backdrop = document.getElementById("ontoviewer-annotation-backdrop");
+    if (backdrop) { backdrop.classList.remove("is-open"); }
+    meetingDialogTarget = null;
+  }
+
+  // Create or update the annotation of `target` in the given context.
+  // Returns the annotation, or an error string.
+  function meetingStoreAnnotation(target, fields) {
+    if (meetingGrid.judgements.indexOf(fields.judgement) < 0) {
+      return meetingText("Pick a judgement: ", "Choisissez un jugement : ") + meetingGrid.judgements.join(" / ");
+    }
+    if (meetingGrid.types.indexOf(fields.type) < 0) {
+      return meetingText("Pick a type: ", "Choisissez un type : ") + meetingGrid.types.join(" / ");
+    }
+    const committee = String(fields.committee || "").trim();
+    const piece = String(fields.piece || "").trim();
+    const context = meetingContext();
+    let annotation = meetingFindAnnotation(target.key, context.committee, context.piece)
+      || meetingFindAnnotation(target.key, committee, piece);
+    if (!annotation) {
+      annotation = { id: meetingNextAnnotationId(committee), targetKey: target.key, createdAt: new Date().toISOString() };
+      meetingAnnotations.push(annotation);
+    } else if (meetingIdPrefix(committee) !== annotation.id.charAt(0)) {
+      // Moved to another committee: it joins that committee's numbering.
+      annotation.id = "";
+      annotation.id = meetingNextAnnotationId(committee);
+    }
+    annotation.targetKind = target.kind;
+    annotation.committee = committee;
+    annotation.piece = piece;
+    annotation.element = target.element;
+    annotation.classes = target.classes.slice();
+    annotation.status = meetingGrid.statuses.indexOf(fields.status) >= 0 ? fields.status : "";
+    annotation.judgement = fields.judgement;
+    annotation.type = fields.type;
+    annotation.description = String(fields.description || "").trim();
+    annotation.severity = meetingGrid.severities.indexOf(fields.severity) >= 0 ? fields.severity : "";
+    annotation.updatedAt = new Date().toISOString();
+    // Without a saved view, remember the context typed by hand for the next one.
+    meetingManualContext.committee = committee;
+    meetingManualContext.piece = piece;
+    meetingAnnotationsChanged();
+    return annotation;
+  }
+
+  function meetingSaveDialog() {
+    if (!meetingDialogTarget) { return; }
+    const value = function(id) {
+      const element = document.getElementById(id);
+      return element ? element.value : "";
+    };
+    const result = meetingStoreAnnotation(meetingDialogTarget, {
+      committee: value("ontoviewer-annotation-committee"),
+      piece: value("ontoviewer-annotation-piece"),
+      judgement: meetingDialogJudgement,
+      type: value("ontoviewer-annotation-type"),
+      status: value("ontoviewer-annotation-status"),
+      severity: value("ontoviewer-annotation-severity"),
+      description: value("ontoviewer-annotation-description")
+    });
+    if (typeof result === "string") {
+      const error = document.getElementById("ontoviewer-annotation-error");
+      if (error) { error.textContent = result; }
+      return;
+    }
+    meetingCloseDialog();
+  }
+
+  function meetingDeleteDialogAnnotation() {
+    if (!meetingDialogTarget) { return; }
+    const context = meetingContext();
+    const existing = meetingFindAnnotation(meetingDialogTarget.key, context.committee, context.piece);
+    if (existing) {
+      meetingAnnotations.splice(meetingAnnotations.indexOf(existing), 1);
+      meetingAnnotationsChanged();
+    }
+    meetingCloseDialog();
+  }
+
+  // ---- CSV export (mirrors ontoviewer.meeting.capture_grid_csv) ----
+  function meetingCsvCell(value) {
+    let text = value === undefined || value === null ? "" : String(value);
+    // A leading =, +, - or @ would make a spreadsheet read the cell as a formula.
+    if (/^[=+\-@]/.test(text)) { text = " " + text; }
+    if (text.indexOf(meetingGrid.delimiter) >= 0 || /["\r\n]/.test(text)) {
+      text = "\"" + text.replace(/"/g, "\"\"") + "\"";
+    }
+    return text;
+  }
+
+  function meetingAnnotationsCsv() {
+    const lines = [meetingGrid.columns.map(meetingCsvCell).join(meetingGrid.delimiter)];
+    meetingAnnotations.forEach((annotation) => {
+      lines.push([
+        annotation.id,
+        annotation.committee,
+        annotation.piece,
+        annotation.element,
+        (annotation.classes || []).join(", "),
+        annotation.status,
+        annotation.judgement,
+        annotation.type,
+        annotation.description,
+        annotation.severity,
+        ""
+      ].map(meetingCsvCell).join(meetingGrid.delimiter));
+    });
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  function meetingFileSlug(text) {
+    return String(text || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").toLowerCase();
+  }
+
+  function meetingDownload(filename, blob) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function meetingExportAnnotations() {
+    const committee = meetingFileSlug(meetingContext().committee) || "session";
+    const day = new Date().toISOString().slice(0, 10);
+    // UTF-8 with a byte-order mark, so Excel in French opens it directly.
+    meetingDownload("grille-capture_" + committee + "_" + day + ".csv",
+      new Blob(["\ufeff" + meetingAnnotationsCsv()], { type: "text/csv;charset=utf-8" }));
+  }
+
+  function meetingAnnotationsPanelHtml() {
+    const counts = meetingCounts(meetingAnnotations);
+    const legend = meetingGrid.judgements.map((judgement, index) => {
+      return "<span><span class=\"ontoviewer-dot\" style=\"background:" + meetingJudgementColor(judgement) + "\"></span>"
+        + meetingEscape(judgement) + " " + counts[index] + "</span>";
+    }).join("");
+    return "<hr /><div class=\"ontoviewer-legend-title\">" + meetingText("Annotations", "Annotations") + "</div>"
+      + "<div class=\"ontoviewer-legend-hint\">"
+      + meetingText("Right-click a node or an edge to record the committee's judgement.",
+                    "Clic droit sur un nœud ou une arête pour consigner le jugement du comité.") + "</div>"
+      + "<div class=\"ontoviewer-meeting-row\">" + legend + "</div>"
+      + "<div class=\"ontoviewer-meeting-row\">"
+      + "<button type=\"button\" onclick=\"window.ontoviewerExportAnnotations()\""
+      + (meetingAnnotations.length === 0 ? " disabled" : "") + ">"
+      + meetingText("Export capture grid (CSV)", "Exporter la grille de capture (CSV)") + "</button>"
+      + "<button type=\"button\" onclick=\"window.ontoviewerClearAnnotations()\""
+      + (meetingAnnotations.length === 0 ? " disabled" : "") + ">"
+      + meetingText("Delete all", "Tout effacer") + "</button></div>";
+  }
+
+  function meetingHandleContextMenu(params) {
+    if (!params || !params.pointer) { return; }
+    const nodeId = network.getNodeAt(params.pointer.DOM);
+    let target = nodeId !== undefined ? meetingNodeTarget(nodeId) : null;
+    if (!target && nodeId === undefined) {
+      const edgeId = network.getEdgeAt(params.pointer.DOM);
+      if (edgeId !== undefined) { target = meetingEdgeTarget(network.body.data.edges.get(edgeId)); }
+    }
+    if (!target) { return; }
+    if (params.event && params.event.preventDefault) { params.event.preventDefault(); }
+    meetingOpenDialog(target);
+  }
+
+  function meetingBindMandalaContextMenu(state) {
+    if (state.meetingContextMenuBound) { return; }
+    state.meetingContextMenuBound = true;
+    state.renderer.domElement.addEventListener("contextmenu", function(event) {
+      const rect = state.renderer.domElement.getBoundingClientRect();
+      state.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      state.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      state.raycaster.setFromCamera(state.pointer, state.camera);
+      const hits = state.raycaster.intersectObjects(state.pickables, false);
+      if (hits.length === 0) { return; }
+      const target = meetingNodeTarget(hits[0].object.userData.node.id);
+      if (!target) { return; }
+      event.preventDefault();
+      meetingOpenDialog(target);
+    });
+  }
+
+  window.ontoviewerPickJudgement = function(encodedJudgement) {
+    meetingSelectDialogJudgement(decodeURIComponent(encodedJudgement));
+  };
+  window.ontoviewerSaveAnnotation = function() { meetingSaveDialog(); };
+  window.ontoviewerCloseAnnotation = function() { meetingCloseDialog(); };
+  window.ontoviewerDeleteAnnotation = function() { meetingDeleteDialogAnnotation(); };
+  window.ontoviewerExportAnnotations = function() { meetingExportAnnotations(); };
+  window.ontoviewerHighlightAnnotationTarget = function() {
+    if (!meetingDialogTarget || meetingDialogTarget.kind !== "node") { return; }
+    const nodeId = meetingDialogTarget.key;
+    meetingCloseDialog();
+    meetingToggleFocusSeed(nodeId);
+  };
+  window.ontoviewerClearAnnotations = function() {
+    if (meetingAnnotations.length === 0) { return; }
+    const question = meetingText(
+      "Delete all " + meetingAnnotations.length + " annotations? Export the CSV first if you need them.",
+      "Effacer les " + meetingAnnotations.length + " annotations ? Exportez d'abord le CSV si vous en avez besoin.");
+    if (!window.confirm(question)) { return; }
+    meetingAnnotations = [];
+    meetingAnnotationsChanged();
+  };
+
   function meetingTypingTarget(event) {
     const target = event.target;
     if (!target || !target.tagName) { return false; }
@@ -1245,6 +2081,7 @@ MEETING_SCRIPT = r"""
   }
 
   function meetingHandleKey(event) {
+    if (meetingDialogIsOpen()) { return; }
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || meetingTypingTarget(event)) {
       return;
     }
@@ -1273,8 +2110,11 @@ MEETING_SCRIPT = r"""
       handled = false;
     }
     if (handled) {
-      // Handled keys stop here: vis-network would otherwise also zoom on
-      // PageUp/PageDown, which presentation remotes send.
+      // Handled keys stop here, before they reach the graph canvas: vis-network
+      // would otherwise also zoom on PageUp/PageDown, which presentation
+      // remotes send. (Its keyboard navigation is bound to the canvas, not the
+      // window, for this reason and so that "-" or an arrow can be typed in a
+      // text field.)
       event.preventDefault();
       event.stopPropagation();
     }
@@ -1300,6 +2140,10 @@ MEETING_SCRIPT = r"""
     views: function() { return meetingViews.map((view) => view.name); },
     setFocus: meetingSetFocus,
     setMode: meetingSetMode,
+    openAnnotation: function(nodeId) { return meetingOpenDialog(meetingNodeTarget(nodeId)); },
+    annotations: function() { return JSON.parse(JSON.stringify(meetingAnnotations)); },
+    annotationsCsv: meetingAnnotationsCsv,
+    badgePositions: meetingBadgePositions,
     setBridgesOnly: function(enabled) {
       meetingSetBridgesOnly(enabled);
       refreshEdgeVisibility();
@@ -1336,6 +2180,11 @@ MEETING_SCRIPT = r"""
     meetingRenderViewsBar();
     // Capture phase, so a handled key never reaches vis-network's own bindings.
     window.addEventListener("keydown", meetingHandleKey, true);
+    meetingLoadAnnotations();
+    network.on("oncontext", meetingHandleContextMenu);
+    network.on("afterDrawing", meetingDrawBadges);
+    meetingRenderCounter();
+    meetingRenderPanel();
     if (meetingData.meeting) {
       meetingSetMode(true);
     }

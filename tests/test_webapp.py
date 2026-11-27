@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -163,3 +164,40 @@ def test_render_reads_an_uploaded_views_file(tmp_path: Path, monkeypatch) -> Non
     response = post(b'[{"name": "A", "depth": 9}]')
     assert response.status_code == 200
     assert "depth" in response.get_data(as_text=True)
+
+
+def test_render_passes_the_meeting_mode_checkbox(tmp_path: Path, monkeypatch) -> None:
+    recorded = []
+
+    def fake_render_interactive_graph(_closure, output_path: Path, **kwargs):
+        recorded.append(kwargs.get("meeting_mode"))
+        output_path.write_text("<html><body>graph</body></html>", encoding="utf-8")
+        return {
+            "ontologies": 1,
+            "ontology_refs": 1,
+            "classes": 1,
+            "individuals": 0,
+            "relations": 0,
+            "imports": 0,
+            "unresolved_imports": 0,
+        }
+
+    monkeypatch.setattr(
+        "ontoviewer.webapp.load_ontology_closure", lambda *a, **k: SimpleNamespace(errors=[])
+    )
+    monkeypatch.setattr("ontoviewer.webapp.render_interactive_graph", fake_render_interactive_graph)
+    client = create_app(storage_dir=tmp_path / "storage").test_client()
+
+    for extra in ({}, {"meeting_mode": "1"}):
+        response = client.post(
+            "/render",
+            data={"ontology_file": (BytesIO(b"@prefix ex: <http://example.org/> ."), "onto.ttl"), **extra},
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 302
+
+    assert recorded == [False, True]
+    # The form remembers the choice of the render being shown.
+    page = client.get(response.headers["Location"]).get_data(as_text=True)
+    assert re.search(r'name="meeting_mode"[^>]*checked', page, re.S)
+    assert "allowfullscreen" in page

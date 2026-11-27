@@ -30,6 +30,7 @@ class RenderResult:
     include_mandala: bool
     instance_names: list[str]
     view_names: list[str]
+    meeting_mode: bool
     stats: Dict[str, int]
     warnings: list[str]
     created_at: float
@@ -50,6 +51,7 @@ def create_app(*, storage_dir: Path) -> Flask:
             "label_mode": "human",
             "allow_insecure_ssl": False,
             "include_mandala": True,
+            "meeting_mode": False,
         }
 
     def _state_from_result(result: RenderResult) -> dict[str, str | bool]:
@@ -59,6 +61,7 @@ def create_app(*, storage_dir: Path) -> Flask:
             "label_mode": result.label_mode,
             "allow_insecure_ssl": result.allow_insecure_ssl,
             "include_mandala": result.include_mandala,
+            "meeting_mode": result.meeting_mode,
         }
 
     def _prune_old_renders() -> None:
@@ -115,6 +118,7 @@ def create_app(*, storage_dir: Path) -> Flask:
         }
         # An unchecked checkbox is simply absent from the form submission.
         include_mandala = "include_mandala" in request.form
+        meeting_mode = "meeting_mode" in request.form
 
         try:
             max_depth = int(max_depth_raw)
@@ -125,6 +129,7 @@ def create_app(*, storage_dir: Path) -> Flask:
                 "label_mode": label_mode,
                 "allow_insecure_ssl": allow_insecure_ssl,
                 "include_mandala": include_mandala,
+                "meeting_mode": meeting_mode,
             }
             return _render_home(error="Max depth must be an integer >= 0.", state=state)
         if max_depth < 0:
@@ -134,6 +139,7 @@ def create_app(*, storage_dir: Path) -> Flask:
                 "label_mode": label_mode,
                 "allow_insecure_ssl": allow_insecure_ssl,
                 "include_mandala": include_mandala,
+                "meeting_mode": meeting_mode,
             }
             return _render_home(error="Max depth must be >= 0.", state=state)
 
@@ -181,6 +187,7 @@ def create_app(*, storage_dir: Path) -> Flask:
                 include_mandala=include_mandala,
                 instance_files=instance_files,
                 views=saved_views,
+                meeting_mode=meeting_mode,
             )
         except Exception as exc:
             rmtree(run_dir, ignore_errors=True)
@@ -190,6 +197,7 @@ def create_app(*, storage_dir: Path) -> Flask:
                 "label_mode": label_mode,
                 "allow_insecure_ssl": allow_insecure_ssl,
                 "include_mandala": include_mandala,
+                "meeting_mode": meeting_mode,
             }
             return _render_home(error=f"Could not render ontology: {exc}", state=state)
 
@@ -205,6 +213,7 @@ def create_app(*, storage_dir: Path) -> Flask:
             include_mandala=include_mandala,
             instance_names=[instance_file.name for instance_file in instance_files],
             view_names=[str(view["name"]) for view in saved_views],
+            meeting_mode=meeting_mode,
             stats=stats,
             warnings=closure.errors,
             created_at=time(),
@@ -475,6 +484,20 @@ HOME_TEMPLATE = """
           </label>
         </div>
         <div>
+          <label for="meeting_mode">Meeting mode</label>
+          <label style="display:flex; gap:8px; align-items:center; margin:0; color:var(--text);">
+            <input
+              id="meeting_mode"
+              type="checkbox"
+              name="meeting_mode"
+              value="1"
+              style="width:auto; margin:0;"
+              {% if state.meeting_mode %}checked{% endif %}
+            />
+            Open in meeting mode (large text, dark theme, French interface)
+          </label>
+        </div>
+        <div>
           <label for="instance_files">Instance files (optional, one per part)</label>
           <input id="instance_files" type="file" name="instance_files" multiple />
         </div>
@@ -540,7 +563,7 @@ HOME_TEMPLATE = """
             </ul>
           </div>
         {% endif %}
-        <iframe id="ontoviewer-graph-frame" src="{{ graph_url }}"></iframe>
+        <iframe id="ontoviewer-graph-frame" src="{{ graph_url }}" allowfullscreen></iframe>
       </section>
     {% endif %}
   </div>

@@ -21,6 +21,121 @@ The existing code calls into this layer at four points, and nowhere else:
 
 from __future__ import annotations
 
+# French wording for the interface built by ontoviewer.visualize, keyed by the
+# English text exactly as it appears in the page. Meeting mode swaps one for the
+# other in place, so the existing controls need no second code path. The meeting
+# layer's own controls carry both wordings themselves (meetingText).
+UI_FRENCH = {
+    "Graph view": "Vue graphe",
+    "Family tree view": "Vue arbre",
+    "Mandala view": "Vue mandala",
+    "Dark mode": "Thème sombre",
+    "Light mode": "Thème clair",
+    "Meeting mode": "Mode comité",
+    "Exit meeting mode": "Quitter le mode comité",
+    "Mandala sectors": "Secteurs du mandala",
+    "Clear sectors": "Effacer les secteurs",
+    "No slices yet.": "Aucun secteur pour l'instant.",
+    "Remove slice": "Retirer le secteur",
+    "Ctrl/\u2318-click a meta class in Graph or Family tree view to add or drop a slice. "
+    "Height is the layer (meta / ontology / individuals); distance from the axis is how "
+    "specialised a class is; the axis holds what every slice shares.": (
+        "Ctrl/\u2318-clic sur une classe méta, en vue graphe ou arbre, pour ajouter ou retirer un "
+        "secteur. La hauteur donne la couche (méta / ontologie / individus) ; la distance à l'axe "
+        "dit à quel point une classe est spécialisée ; l'axe porte ce que tous les secteurs partagent."
+    ),
+    "Layers": "Couches",
+    "Meta": "Méta",
+    "Ontology": "Ontologie",
+    "Hidden": "Masquée",
+    "Move an ontology between the top (meta) and middle (ontology) discs, or hide it.": (
+        "Déplacer une ontologie entre le disque du haut (méta) et celui du milieu (ontologie), "
+        "ou la masquer."
+    ),
+    "Ctrl/\u2318-click meta-ontology classes in Graph view or Family tree view to pick the pizza "
+    "slices, then the layers arrange themselves around them.": (
+        "Ctrl/\u2318-clic sur des classes de la méta-ontologie, en vue graphe ou arbre, pour choisir "
+        "les secteurs ; les couches s'organisent ensuite autour d'eux."
+    ),
+    "Search nodes": "Rechercher un nœud",
+    "Previous search result": "Résultat précédent",
+    "Next search result": "Résultat suivant",
+    "No search": "Aucune recherche",
+    "0 results": "0 résultat",
+    "Attach ontology nodes": "Afficher les nœuds d'ontologie",
+    "Detach ontology nodes": "Masquer les nœuds d'ontologie",
+    "Collapse by ontology": "Replier par module",
+    "Expand all": "Tout déplier",
+    "Hide relation edges": "Masquer les arêtes de relation",
+    "Show relation edges": "Afficher les arêtes de relation",
+    "Show or hide all non-subclass ontology relations such as has part, referenced by, "
+    "references, applies to, and similar property-based links.": (
+        "Afficher ou masquer toutes les relations autres que « sous-classe de » : has part, "
+        "referenced by, references, applies to et les autres liens portés par une propriété."
+    ),
+    "Show raw labels": "Afficher les identifiants",
+    "Show human labels": "Afficher les libellés",
+    "Legend": "Légende",
+    "Ontology node": "Nœud d'ontologie (module)",
+    "Class node (dot in graph view, box in family-tree view)": (
+        "Classe (point en vue graphe, boîte en vue arbre)"
+    ),
+    "subclass edge": "arête « sous-classe de »",
+    "property/restriction relation edge (hidden by default in family-tree view)": (
+        "arête de relation, propriété ou restriction (masquée par défaut en vue arbre)"
+    ),
+    "ontology imports ontology edge": "arête d'import entre ontologies",
+    "ontology defines root class edge": "arête « l'ontologie définit cette classe racine »",
+    "Click a class node to fold or unfold its descendant subclass tree.": (
+        "Cliquer sur une classe pour replier ou déplier ses sous-classes."
+    ),
+    "Click an ontology in the legend to collapse or expand only that ontology.": (
+        "Cliquer sur un module dans la légende pour replier ou déplier ce seul module."
+    ),
+    "Gray dashed links connect an ontology node to the root classes defined in that ontology.": (
+        "Les liens gris en pointillés relient un nœud d'ontologie aux classes racines qu'elle définit."
+    ),
+    "Use ontology collapse only for high-level overview.": (
+        "Le repli par module sert surtout à obtenir une vue d'ensemble."
+    ),
+    "Use Show/Hide relation edges to toggle all non-subclass ontology relations such as has part, "
+    "referenced by, references, and applies to. Family-tree view hides them by default so the "
+    "hierarchy stays readable.": (
+        "Afficher/Masquer les arêtes de relation agit sur toutes les relations autres que "
+        "« sous-classe de » (has part, referenced by, references, applies to...). La vue arbre "
+        "les masque par défaut pour que la hiérarchie reste lisible."
+    ),
+    "Ontology Colors": "Couleurs des modules",
+    "Collapse": "Replier",
+    "Expand": "Déplier",
+    "Collapse this ontology": "Replier ce module",
+    "Expand this ontology": "Déplier ce module",
+    "Unresolved imported ontology": "Ontologie importée non résolue",
+    "No loaded ontologies": "Aucune ontologie chargée",
+    # Mandala info panel and disc captions.
+    "individual": "individu",
+    "class": "classe",
+    "meta layer": "couche méta",
+    "ontology layer": "couche ontologie",
+    "individuals layer": "couche des individus",
+    "on the axis (shared by every slice)": "sur l'axe (commun à tous les secteurs)",
+    "Meta core": "Noyau méta",
+    "Domain core": "Noyau métier",
+    "Individuals": "Individus",
+    "The 3D runtime failed to load, so the mandala view is unavailable.": (
+        "Le moteur 3D n'a pas pu être chargé : la vue mandala est indisponible."
+    ),
+    "This browser could not create a WebGL context, so the mandala view is unavailable.": (
+        "Ce navigateur n'a pas pu créer de contexte WebGL : la vue mandala est indisponible."
+    ),
+}
+# Texts made of a fixed prefix followed by a value, as (English, French) prefixes.
+UI_FRENCH_PREFIXES = [
+    ("slice: ", "secteur : "),
+    ("also under: ", "aussi sous : "),
+    ("type: ", "type : "),
+]
+
 MEETING_STYLE = """
 <style>
 .ontoviewer-meeting-check {
@@ -132,6 +247,100 @@ MEETING_STYLE = """
     max-width: calc(100vw - 16px);
   }
 }
+#ontoviewer-panel-handle {
+  position: fixed;
+  top: 50%;
+  right: 360px;
+  z-index: 1000;
+  width: 22px;
+  height: 64px;
+  margin-top: -32px;
+  padding: 0;
+  border: 1px solid var(--ov-border-strong);
+  border-right: 0;
+  border-radius: 8px 0 0 8px;
+  background: var(--ov-panel-bg);
+  color: var(--ov-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+body.ontoviewer-panel-collapsed #ontoviewer-panel-handle {
+  right: 0;
+}
+body.ontoviewer-panel-collapsed .ontoviewer-controls {
+  display: none;
+}
+body.ontoviewer-panel-collapsed #mynetwork {
+  width: 100vw !important;
+  height: 100vh !important;
+}
+body.ontoviewer-panel-collapsed #ontoviewer-mandala {
+  width: 100vw;
+  height: 100vh;
+}
+body.ontoviewer-panel-collapsed #ontoviewer-views-bar {
+  max-width: calc(100vw - 48px);
+}
+@media (max-width: 1100px) {
+  #ontoviewer-panel-handle {
+    top: auto;
+    right: 8px;
+    bottom: 260px;
+    width: 64px;
+    height: 22px;
+    margin-top: 0;
+    border: 1px solid var(--ov-border-strong);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+  }
+  body.ontoviewer-panel-collapsed #ontoviewer-panel-handle {
+    right: 8px;
+    bottom: 0;
+  }
+}
+/* Meeting mode: the page is read from the back of a room. */
+body.ontoviewer-meeting .ontoviewer-controls {
+  font-size: 15px;
+}
+body.ontoviewer-meeting .ontoviewer-controls button,
+body.ontoviewer-meeting .ontoviewer-controls .ontoviewer-legend-row,
+body.ontoviewer-meeting .ontoviewer-controls .ontoviewer-legend-hint,
+body.ontoviewer-meeting .ontoviewer-controls .ontoviewer-legend-title,
+body.ontoviewer-meeting .ontoviewer-controls .ontoviewer-ontology-entry,
+body.ontoviewer-meeting .ontoviewer-meeting-check,
+body.ontoviewer-meeting .ontoviewer-meeting-row,
+body.ontoviewer-meeting .ontoviewer-meeting-chip,
+body.ontoviewer-meeting .ontoviewer-meeting-details > summary {
+  font-size: 15px;
+}
+body.ontoviewer-meeting #ontoviewer-views-bar button {
+  padding: 8px 14px;
+  font-size: 18px;
+}
+body.ontoviewer-meeting #ontoviewer-views-bar kbd {
+  font-size: 14px;
+}
+body.ontoviewer-meeting .ontoviewer-mandala-info {
+  max-width: 480px;
+  font-size: 18px;
+}
+body.ontoviewer-meeting #ontoviewer-label-toggle {
+  display: none;
+}
+.ontoviewer-shortcuts {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--ov-text-muted);
+  line-height: 1.7;
+}
+.ontoviewer-shortcuts kbd {
+  padding: 0 5px;
+  border: 1px solid var(--ov-border-strong);
+  border-radius: 4px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--ov-text);
+}
 .ontoviewer-node-diamond {
   display: inline-block;
   width: 11px;
@@ -155,6 +364,10 @@ MEETING_STYLE = """
 MEETING_SCRIPT = r"""
   // ==== Meeting layer ======================================================
   let meetingMode = false;
+  const meetingFrench = meetingData.frenchUi || {};
+  const meetingEnglish = {};
+  Object.keys(meetingFrench).forEach((english) => { meetingEnglish[meetingFrench[english]] = english; });
+  const meetingFrenchPrefixes = meetingData.frenchUiPrefixes || [];
 
   // ---- Instances ----------------------------------------------------------
   // Each individual lists the files it came from ("" = the ontology itself).
@@ -233,6 +446,86 @@ MEETING_SCRIPT = r"""
     return meetingMode ? fr : en;
   }
 
+  // ---- Interface language --------------------------------------------------
+  // The regular controls are written in English. In meeting mode their text is
+  // swapped in place, and swapped back on the way out.
+  function meetingTranslate(text, toFrench) {
+    const trimmed = String(text || "").trim();
+    if (!trimmed) { return text; }
+    const table = toFrench ? meetingFrench : meetingEnglish;
+    if (Object.prototype.hasOwnProperty.call(table, trimmed)) {
+      return text.replace(trimmed, table[trimmed]);
+    }
+    for (let i = 0; i < meetingFrenchPrefixes.length; i++) {
+      const from = meetingFrenchPrefixes[i][toFrench ? 0 : 1];
+      const to = meetingFrenchPrefixes[i][toFrench ? 1 : 0];
+      if (trimmed.indexOf(from) === 0) { return text.replace(from, to); }
+    }
+    const results = toFrench ? /^(\d+) results$/.exec(trimmed) : /^(\d+) résultats?$/.exec(trimmed);
+    if (results) {
+      const count = Number(results[1]);
+      return text.replace(trimmed, toFrench
+        ? count + (count > 1 ? " résultats" : " résultat")
+        : count + " results");
+    }
+    return text;
+  }
+
+  function meetingTranslateTree(root, toFrench) {
+    if (!root) { return; }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) { textNodes.push(walker.currentNode); }
+    textNodes.forEach((textNode) => {
+      const next = meetingTranslate(textNode.nodeValue, toFrench);
+      if (next !== textNode.nodeValue) { textNode.nodeValue = next; }
+    });
+    const elements = [root].concat(Array.from(root.querySelectorAll("[title], [placeholder], [aria-label]")));
+    elements.forEach((element) => {
+      ["title", "placeholder", "aria-label"].forEach((attribute) => {
+        if (!element.hasAttribute || !element.hasAttribute(attribute)) { return; }
+        const current = element.getAttribute(attribute);
+        const next = meetingTranslate(current, toFrench);
+        if (next !== current) { element.setAttribute(attribute, next); }
+      });
+    });
+  }
+
+  function meetingTranslatedRoots() {
+    return [
+      document.querySelector(".ontoviewer-controls"),
+      document.getElementById("ontoviewer-mandala-info"),
+      document.getElementById("ontoviewer-mandala-empty")
+    ].filter(Boolean);
+  }
+
+  let meetingLanguageObserver = null;
+  function meetingApplyLanguage() {
+    meetingTranslatedRoots().forEach((root) => meetingTranslateTree(root, meetingMode));
+    document.documentElement.lang = meetingMode ? "fr" : "en";
+    if (meetingMode && !meetingLanguageObserver && typeof MutationObserver === "function") {
+      // The regular code keeps rewriting its buttons in English; translate
+      // again whenever it does. Translated text matches nothing in the table,
+      // so the observer's own writes settle after one pass.
+      meetingLanguageObserver = new MutationObserver(function() {
+        if (!meetingMode) { return; }
+        meetingTranslatedRoots().forEach((root) => meetingTranslateTree(root, true));
+        meetingLanguageObserver.takeRecords();
+      });
+      meetingTranslatedRoots().forEach((root) => {
+        meetingLanguageObserver.observe(root, {
+          childList: true, subtree: true, characterData: true,
+          attributes: true, attributeFilter: ["title", "placeholder", "aria-label"]
+        });
+      });
+    }
+  }
+
+  // Caption drawn on a mandala disc; canvas text cannot be swapped afterwards.
+  function meetingMandalaCaption(text) {
+    return meetingMode ? meetingTranslate(text, true) : text;
+  }
+
   function meetingEscape(text) {
     return String(text === undefined || text === null ? "" : text)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -302,6 +595,9 @@ MEETING_SCRIPT = r"""
     }
     if (meetingBridgesOnly && (kind === "hierarchy" || (kind === "relation" && !edge.isBridge))) {
       next.hidden = true;
+    }
+    if (meetingMode && next.font) {
+      next.font = Object.assign({}, next.font, { size: 20 });
     }
     if (!next.hidden && meetingLitNodeIds !== null && !meetingEdgeIsLit(edge, meetingLitNodeIds)) {
       next.color = { color: next.color, opacity: 0.06 };
@@ -452,6 +748,7 @@ MEETING_SCRIPT = r"""
         object.material.transparent = dimmed;
         object.material.opacity = dimmed ? 0.1 : 1;
         object.material.depthWrite = !dimmed;
+        if (meetingMode) { object.scale.multiplyScalar(1.5); }
       } else if (data.edge) {
         if (data.baseOpacity === undefined) { data.baseOpacity = object.material.opacity; }
         const edgeLit = lit === null || (lit.has(data.edge.from) && lit.has(data.edge.to));
@@ -623,7 +920,8 @@ MEETING_SCRIPT = r"""
   function meetingRenderPanel() {
     const panel = document.getElementById("ontoviewer-meeting-panel");
     if (!panel) { return; }
-    panel.innerHTML = meetingHighlightPanelHtml() + meetingRelationsPanelHtml() + meetingInstancesPanelHtml();
+    panel.innerHTML = meetingHighlightPanelHtml() + meetingRelationsPanelHtml() + meetingInstancesPanelHtml()
+      + meetingShortcutsPanelHtml();
   }
 
   function meetingSetInstanceSource(source, visible) {
@@ -851,6 +1149,94 @@ MEETING_SCRIPT = r"""
     }).join("");
   }
 
+  // ---- Meeting mode --------------------------------------------------------
+  function meetingShortcutsPanelHtml() {
+    const rows = [];
+    if (meetingViews.length > 0) {
+      rows.push(["1-9", meetingText("open a saved view", "ouvrir une vue enregistrée")]);
+      rows.push([meetingText("PgDn / N", "Pg suiv. / N"), meetingText("next view", "vue suivante")]);
+      rows.push([meetingText("PgUp / P", "Pg préc. / P"), meetingText("previous view", "vue précédente")]);
+    }
+    rows.push(["R", meetingText("recentre", "recentrer")]);
+    rows.push(["E", meetingText("show or hide relation edges", "afficher ou masquer les arêtes de relation")]);
+    rows.push(["F", meetingText("full screen", "plein écran")]);
+    rows.push(["H", meetingText("show or hide this panel", "afficher ou masquer ce panneau")]);
+    rows.push(["M", meetingText("meeting mode", "mode comité")]);
+    return "<hr /><div class=\"ontoviewer-legend-title\">" + meetingText("Keyboard shortcuts", "Raccourcis clavier") + "</div>"
+      + "<div class=\"ontoviewer-shortcuts\">"
+      + rows.map((row) => "<kbd>" + row[0] + "</kbd> " + meetingEscape(row[1])).join("<br />")
+      + "</div>";
+  }
+
+  function meetingSetPanelCollapsed(collapsed) {
+    document.body.classList.toggle("ontoviewer-panel-collapsed", Boolean(collapsed));
+    const handle = document.getElementById("ontoviewer-panel-handle");
+    if (handle) {
+      handle.textContent = collapsed ? "\u2039" : "\u203a";
+      handle.title = collapsed
+        ? meetingText("Show the control panel (H)", "Afficher le panneau de contrôle (H)")
+        : meetingText("Hide the control panel (H)", "Masquer le panneau de contrôle (H)");
+    }
+    // Both canvases size themselves on window resize.
+    window.dispatchEvent(new Event("resize"));
+    if (viewMode !== "mandala") { network.redraw(); }
+  }
+
+  function meetingTogglePanel() {
+    meetingSetPanelCollapsed(!document.body.classList.contains("ontoviewer-panel-collapsed"));
+  }
+
+  function meetingRefreshModeButton() {
+    const button = document.getElementById("ontoviewer-meeting-toggle");
+    if (button) {
+      button.textContent = meetingMode
+        ? meetingTranslate("Exit meeting mode", true)
+        : "Meeting mode";
+    }
+  }
+
+  // Presentation mode for a projected screen: larger nodes and text, dark
+  // theme, human-readable labels, French interface, control panel folded away.
+  function meetingSetMode(enabled) {
+    meetingMode = Boolean(enabled);
+    document.body.classList.toggle("ontoviewer-meeting", meetingMode);
+    if (meetingMode) {
+      if (themeMode !== "dark") { applyTheme("dark", true); }
+      labelMode = "human";
+    }
+    meetingApplyLanguage();
+    meetingRefreshModeButton();
+    meetingRenderPanel();
+    meetingRenderViewsBar();
+    meetingSetPanelCollapsed(meetingMode);
+    meetingRefreshGraph();
+  }
+
+  function meetingToggleFullscreen() {
+    try {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        const request = document.documentElement.requestFullscreen();
+        if (request && request.catch) { request.catch(function() {}); }
+      }
+    } catch (error) {
+      // Full screen can be refused (embedded preview, browser policy): ignore.
+    }
+  }
+
+  function meetingRecentre() {
+    if (viewMode === "mandala") {
+      if (mandala) {
+        mandala.camera.position.set(2.6, 2.1, 3.6);
+        mandala.controls.target.set(0, 0, 0);
+        mandala.controls.update();
+      }
+      return;
+    }
+    meetingFitToLit();
+  }
+
   function meetingTypingTarget(event) {
     const target = event.target;
     if (!target || !target.tagName) { return false; }
@@ -865,14 +1251,45 @@ MEETING_SCRIPT = r"""
     // event.code, not event.key: on an AZERTY keyboard the digit row types
     // "&", "é", ... unless Shift is held, but the physical key is still Digit1.
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code || "");
-    if (digit && Number(digit[1]) <= meetingViews.length) {
-      event.preventDefault();
+    const letter = String(event.key || "").toLowerCase();
+    let handled = true;
+    if (digit && !event.shiftKey && Number(digit[1]) <= meetingViews.length) {
       meetingApplyView(Number(digit[1]) - 1);
+    } else if ((event.key === "PageDown" || letter === "n") && meetingViews.length > 0) {
+      meetingStepView(1);
+    } else if ((event.key === "PageUp" || letter === "p") && meetingViews.length > 0) {
+      meetingStepView(-1);
+    } else if (letter === "r") {
+      meetingRecentre();
+    } else if (letter === "e") {
+      if (viewMode !== "mandala") { window.ontoviewerToggleTreeRelations(); }
+    } else if (letter === "f") {
+      meetingToggleFullscreen();
+    } else if (letter === "h") {
+      meetingTogglePanel();
+    } else if (letter === "m") {
+      meetingSetMode(!meetingMode);
+    } else {
+      handled = false;
+    }
+    if (handled) {
+      // Handled keys stop here: vis-network would otherwise also zoom on
+      // PageUp/PageDown, which presentation remotes send.
+      event.preventDefault();
+      event.stopPropagation();
     }
   }
 
   window.ontoviewerApplyView = function(index) {
     meetingApplyView(Number(index));
+  };
+
+  window.ontoviewerToggleMeeting = function() {
+    meetingSetMode(!meetingMode);
+  };
+
+  window.ontoviewerTogglePanel = function() {
+    meetingTogglePanel();
   };
 
   // Programmatic entry points, for saved views and for driving the page from
@@ -882,6 +1299,7 @@ MEETING_SCRIPT = r"""
     stepView: meetingStepView,
     views: function() { return meetingViews.map((view) => view.name); },
     setFocus: meetingSetFocus,
+    setMode: meetingSetMode,
     setBridgesOnly: function(enabled) {
       meetingSetBridgesOnly(enabled);
       refreshEdgeVisibility();
@@ -890,6 +1308,10 @@ MEETING_SCRIPT = r"""
     state: function() {
       return {
         viewMode: viewMode,
+        meeting: meetingMode,
+        theme: themeMode,
+        labels: labelMode,
+        panelCollapsed: document.body.classList.contains("ontoviewer-panel-collapsed"),
         view: meetingCurrentViewIndex,
         collapsed: Array.from(collapsedOntologyGroups).map((groupId) => groupLabels[groupId] || groupId),
         relationsVisible: currentPropertyEdgesVisible(),
@@ -904,9 +1326,19 @@ MEETING_SCRIPT = r"""
   };
 
   function meetingInit() {
+    const handle = document.createElement("button");
+    handle.id = "ontoviewer-panel-handle";
+    handle.type = "button";
+    handle.addEventListener("click", meetingTogglePanel);
+    document.body.appendChild(handle);
+    meetingSetPanelCollapsed(false);
     meetingRenderPanel();
     meetingRenderViewsBar();
-    document.addEventListener("keydown", meetingHandleKey);
+    // Capture phase, so a handled key never reaches vis-network's own bindings.
+    window.addEventListener("keydown", meetingHandleKey, true);
+    if (meetingData.meeting) {
+      meetingSetMode(true);
+    }
     if (meetingViews.length > 0) {
       // Wait for the first layout before applying the opening view: folding
       // modules or leaving the graph view freezes the positions as they are.

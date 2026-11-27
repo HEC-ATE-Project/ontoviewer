@@ -24,7 +24,12 @@ from ontoviewer.meeting import (
     find_bridge_edges,
     primary_type,
 )
-from ontoviewer.meeting_script import MEETING_SCRIPT, MEETING_STYLE
+from ontoviewer.meeting_script import (
+    MEETING_SCRIPT,
+    MEETING_STYLE,
+    UI_FRENCH,
+    UI_FRENCH_PREFIXES,
+)
 from ontoviewer.model import OntologyClosure
 
 DISTINCT_ONTOLOGY_PALETTE = [
@@ -456,7 +461,7 @@ _MANDALA_SCRIPT = r"""
       layers.forEach((entry) => {
         const y = MANDALA_LAYER_Y[entry[0]];
         [0.35, 0.65, 0.95, 1.1].forEach((r) => addRing(r, y, themeCols.ring));
-        const label = mandalaMakeLabelSprite(entry[1], themeCols.label);
+        const label = mandalaMakeLabelSprite(meetingMandalaCaption(entry[1]), themeCols.label);
         label.position.set(0, y + 0.16, 0);
         label.userData = { pick: false };
         state.staticGroup.add(label);
@@ -711,6 +716,7 @@ def render_interactive_graph(
     include_mandala: bool = True,
     instance_files: Sequence[InstanceFile] = (),
     views: Sequence[Mapping[str, object]] = (),
+    meeting_mode: bool = False,
 ) -> Dict[str, int]:
     """Render an interactive HTML graph with ontology-aware colors and clustering controls.
 
@@ -722,6 +728,9 @@ def render_interactive_graph(
     embedded as-is and applied in the browser. References they make to modules,
     classes, files or relations that do not exist are appended to
     ``closure.errors``, which callers already report as warnings.
+
+    ``meeting_mode`` opens the page in presentation mode (large text, dark
+    theme, human labels, French interface); it can also be toggled in the page.
     """
     source_to_ontology_iri = {
         document.source: ontology_iri for ontology_iri, document in closure.documents.items()
@@ -1257,6 +1266,9 @@ def render_interactive_graph(
         meeting_data={
             "instanceSources": [instance_file.name for instance_file in instance_files],
             "views": [dict(view) for view in views],
+            "meeting": bool(meeting_mode),
+            "frenchUi": UI_FRENCH,
+            "frenchUiPrefixes": UI_FRENCH_PREFIXES,
         },
     )
 
@@ -2483,6 +2495,7 @@ html, body {{
   <button id="ontoviewer-tree-view-btn" onclick="window.ontoviewerSetViewMode('tree')">Family tree view</button>
   {mandala_view_button}
   <button id="ontoviewer-theme-toggle" onclick="window.ontoviewerToggleTheme()">Dark mode</button>
+  <button id="ontoviewer-meeting-toggle" onclick="window.ontoviewerToggleMeeting()">Meeting mode</button>
   <hr />
   {mandala_panel}
   <div class="ontoviewer-search">

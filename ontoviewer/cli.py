@@ -116,6 +116,14 @@ def render(
             "highlighted nodes, edges). Switch between them with keys 1-9 in the page."
         ),
     ),
+    meeting: bool = typer.Option(
+        False,
+        "--meeting/--no-meeting",
+        help=(
+            "Open the page in meeting mode, for a projected screen: larger nodes and text, "
+            "dark theme, human-readable labels, French interface, control panel folded away."
+        ),
+    ),
     check_updates: bool = typer.Option(
         True,
         "--check-updates/--no-check-updates",
@@ -148,6 +156,7 @@ def render(
         include_mandala=mandala,
         instance_files=instance_files,
         views=saved_views,
+        meeting_mode=meeting,
     )
 
     typer.echo(f"Graph written to: {output.resolve()}")

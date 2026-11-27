@@ -16,6 +16,10 @@ Current MVP includes:
 - Keep declared import nodes visible even when they cannot be loaded.
 - Prefer human-readable labels from class/property annotations when available.
 - Run a local web UI with file upload and in-browser graph preview.
+- Show individuals in every view and load instance files on top of the ontology.
+- Highlight a node's neighbourhood, filter relation edges by property, or keep only the "bridges" between modules.
+- Run expert-committee sessions: meeting mode, saved views, in-session annotation with CSV export, proposed missing classes, PNG/SVG export (see [Mode comité](#mode-comité-meeting-mode)).
+- Generate a self-contained HTML file that opens with no network access.
 
 ## Why this project?
 
@@ -270,6 +274,14 @@ In the graph UI:
 - Click a class node to fold/unfold its whole descendant subclass tree into that class.
 - Click an ontology entry in the legend to collapse or expand just that ontology in both graph view and family-tree view.
 - Use the built-in legend to understand node and edge types.
+- Shift-click a node to highlight it with its neighbourhood (0, 1 or 2 hops); everything else is dimmed, not hidden.
+- Use **Relation edges** in the side panel to filter relations by property, or to keep **bridges only** (relations whose two ends belong to different ontologies).
+- Use **Instances** to show or hide the individuals of each loaded instance file.
+- Right-click a node or an edge to annotate it, and use **Export this view** to save a PNG or SVG.
+- Use the handle on the edge of the side panel (or `H`) to fold the panel away.
+- Click the graph once before using the arrow and zoom keys: keyboard navigation is bound to the graph, so that those keys can be typed in the search box.
+
+Individuals are drawn as diamonds in graph view and as rounded boxes in family-tree view, linked to their classes by dotted `rdf:type` edges and to each other by their object properties.
 
 In the Mandala view:
 - Height encodes the layer: imported meta-ontology classes on top, the ontology's own classes in the middle, instantiated individuals at the bottom.
@@ -285,6 +297,7 @@ Web UI features:
 - Set optional RDF format.
 - Choose default label mode (`human` or `raw`).
 - Toggle the 3D mandala view on or off (leave it off for a smaller HTML file).
+- Optionally upload instance files, a saved-views JSON file and a CSV of proposed missing classes, and open the result in meeting mode.
 - Optionally enable an insecure SSL fallback for trusted remote import hosts with expired or broken certificates.
 - Share the same dark/light theme between the web UI page and the embedded graph preview.
 - Reload-safe result pages with a visible current-render status.
@@ -306,6 +319,10 @@ Options:
 - `--label-mode`: initial display mode for class/property labels (`human` or `raw`).
 - `--mandala/--no-mandala`: include the 3D mandala view (on by default). It inlines the vendored three.js runtime (~640 KB); use `--no-mandala` for a smaller file.
 - `--allow-insecure-ssl`: retry remote imports without certificate verification when a remote host presents a broken or expired certificate.
+- `--instances`: one or more instance files to load on top of the ontology, for example one file per part: `--instances valve.ttl rod.ttl`. Put the ontology file before this option.
+- `--views`: JSON file of saved views to step through in the page (see [Mode comité](#mode-comité-meeting-mode)).
+- `--missing`: CSV of classes proposed as missing, drawn as dashed "ghost" nodes.
+- `--meeting/--no-meeting`: open the page in meeting mode.
 - `--check-updates/--no-check-updates`: enable or disable the lightweight GitHub release check for that command.
 
 After the command runs, open the generated HTML file in a browser.
@@ -316,6 +333,8 @@ Edge conventions:
 - `property relation`: solid dark arrow, labeled with property name.
 - `imports`: dashed orange arrow between ontology nodes.
 - `ontology membership`: dashed gray arrow from ontology node to class node (visible when ontology nodes are attached).
+- `rdf:type`: dotted violet arrow from an individual to its class.
+- `relation between individuals`: curved teal arrow, labeled with property name.
 
 Layout behavior:
 - Root classes are attracted toward their ontology anchor.
@@ -324,6 +343,193 @@ Layout behavior:
 - In family-tree view, imported ontologies sit above the ontologies that import them, so dependency chains flow downward.
 - In family-tree view, nodes are rendered as labeled boxes and edges use orthogonal routing for a more tree-like structure.
 - Property relation edge visibility can be toggled independently in graph view and family-tree view.
+
+## Mode comité (meeting mode)
+
+OntoViewer can drive a review meeting where domain experts, who do not know ontologies, judge an ontology on concrete parts. One person projects and steers the page while another runs the discussion. Everything below is embedded in the generated HTML file: once rendered, the page needs neither Python nor a network connection.
+
+Render the file **before** the meeting, on a machine with network access if the ontology imports remote ontologies:
+
+```bash
+ontoviewer render onto_gdt.ttl --max-depth 4 \
+  --instances bielle.ttl vanne.ttl potence.ttl \
+  --views views.json \
+  --missing manques.csv \
+  --meeting \
+  --output comite.html
+```
+
+The render prints a warning for every name in `views.json` or `manques.csv` that matches nothing in the ontology (a module, class, individual, relation or file), so typos are caught at this point rather than in the room.
+
+### What meeting mode changes
+
+`--meeting`, the **Meeting mode** button, or the `M` key:
+- larger nodes and text, for a projected screen;
+- dark theme and human-readable labels;
+- interface in French;
+- side panel folded away (bring it back with the handle on the right edge, or `H`).
+
+### Keyboard shortcuts
+
+They work in every mode, whenever the cursor is not in a text field.
+
+| Key | Action |
+| --- | --- |
+| `1` to `9` | Open the saved view with that number (the digit row also works unshifted on AZERTY keyboards) |
+| `PageDown` or `N` | Next saved view |
+| `PageUp` or `P` | Previous saved view |
+| `R` | Recentre (on the highlighted nodes if there are any) |
+| `E` | Show or hide relation edges |
+| `F` | Full screen |
+| `S` | Save the current view as a PNG image |
+| `H` | Show or hide the side panel |
+| `M` | Meeting mode on or off |
+
+`PageDown` and `PageUp` are what presentation remotes send.
+
+### Saved views (`views.json`)
+
+A view is a named state of the page. The file holds a list of them; the first one opens when the page loads, and the first nine are bound to the digit keys.
+
+| Key | Values | Default |
+| --- | --- | --- |
+| `name` | Text shown on the view's button. Required, unique. | |
+| `type` | `"graph"`, `"tree"` or `"mandala"` | `"graph"` |
+| `modules` | `{"collapsed": [...]}` folds those ontologies and expands the rest; `{"expanded": [...]}` alone expands those and folds the rest. In the mandala view a collapsed ontology is hidden. | all expanded |
+| `instances` | Instance file(s) whose individuals are shown: a name, a list of names, or `"*"` for all. The extension is optional. | none |
+| `highlight` | Classes or individuals to highlight, by label, local name or IRI. | none |
+| `depth` | Neighbourhood kept lit around the highlighted nodes: `0`, `1` or `2` hops. | `1` |
+| `edges` | `"all"`, `"none"`, `"bridges"`, or a list of properties to keep, by label or local name. | `"all"` |
+| `sectors` | Mandala view only: meta classes to use as slices. | unchanged |
+| `committee`, `piece` | Recorded with each annotation made in this view. | taken from a name such as `"Vanne · Conception"` |
+
+Names are matched without regard to case. A complete example, with one view per part and committee:
+
+```json
+{
+  "views": [
+    {
+      "name": "Bielle · Conception",
+      "type": "graph",
+      "modules": {"collapsed": ["manufacturing", "bfo.owl"]},
+      "instances": "bielle.ttl",
+      "highlight": ["Part", "FunctionalSurface", "GeometricalSpecification"],
+      "depth": 1,
+      "edges": ["has part", "specified by", "applies to", "references"]
+    },
+    {
+      "name": "Vanne · Conception",
+      "type": "graph",
+      "modules": {"collapsed": ["manufacturing", "bfo.owl"]},
+      "instances": "vanne.ttl",
+      "highlight": ["Part", "FunctionalSurface", "GeometricalSpecification"],
+      "depth": 1,
+      "edges": ["has part", "specified by", "applies to", "references"]
+    },
+    {
+      "name": "Potence · Conception",
+      "type": "tree",
+      "modules": {"expanded": ["design"]},
+      "instances": "potence.ttl",
+      "highlight": ["ToleranceSpecification"],
+      "depth": 2,
+      "edges": "none"
+    },
+    {
+      "name": "Bielle · Fabrication",
+      "type": "graph",
+      "modules": {"expanded": ["manufacturing", "design"]},
+      "instances": "bielle.ttl",
+      "highlight": ["ManufacturingProcess", "Material"],
+      "depth": 1,
+      "edges": "bridges"
+    },
+    {
+      "name": "Vanne · Fabrication",
+      "type": "tree",
+      "modules": {"expanded": ["manufacturing"]},
+      "instances": "vanne.ttl",
+      "highlight": ["AssemblyOperation"],
+      "depth": 1,
+      "edges": "none"
+    },
+    {
+      "name": "Potence · Fabrication",
+      "type": "mandala",
+      "modules": {"collapsed": ["characteristics", "methods"]},
+      "instances": "potence.ttl",
+      "sectors": ["continuant", "occurrent"],
+      "highlight": ["ManufacturingProcess"],
+      "depth": 2
+    },
+    {
+      "name": "Bielle · Métrologie",
+      "type": "graph",
+      "modules": {"expanded": ["methods", "characteristics"]},
+      "instances": "bielle.ttl",
+      "highlight": ["DatumFeature", "MeasurementProcess"],
+      "depth": 1,
+      "edges": "all"
+    },
+    {
+      "name": "Vanne · Métrologie",
+      "type": "graph",
+      "modules": {"collapsed": ["manufacturing", "bfo.owl"]},
+      "instances": "vanne.ttl",
+      "highlight": ["TolerancedFeature", "GeometricalCharacteristic"],
+      "depth": 1,
+      "edges": "bridges"
+    },
+    {
+      "name": "Ponts entre modules",
+      "committee": "Métrologie",
+      "piece": "Potence",
+      "type": "graph",
+      "modules": {"collapsed": ["bfo.owl", "rules"]},
+      "instances": "*",
+      "edges": "bridges"
+    }
+  ]
+}
+```
+
+### Annotating during the session
+
+Right-click a node or an edge (nodes only in the mandala view) to record the committee's verdict:
+
+| Field | Values | Notes |
+| --- | --- | --- |
+| Jugement | `juste`, `ambigu`, `faux` | Required. Is what is shown correct? |
+| Type | `élément`, `vocabulaire`, `pont`, `règle` | Required, `élément` by default. |
+| Statut | `exprimable`, `en partie`, `non` | Optional. Can the ontology express this element? `exprimable` by default, `non` for a proposed class. |
+| Gravité | `bloquant`, `important`, `confort` | Optional. Only ranks the fixes afterwards. |
+| Commentaire | free text | Optional, in the expert's words. |
+
+Comité and Pièce are filled in from the current view and can be corrected in the dialog. Statut and Jugement are independent: an element can be expressible and still wrongly modelled.
+
+- A green, orange or red dot marks each annotated element, for the committee and piece of the current view.
+- A counter shows the number of `juste` / `ambigu` / `faux` for the current committee and the provisional D2 score, `5 × (J + 0,5 A) / (J + A + F)`.
+- Annotations are saved in the browser (`localStorage`) as they are made and are found again when the same file is reopened in the same browser. If the browser refuses to store them, the counter says so: export before closing the page.
+- **Export capture grid (CSV)** writes one row per annotation with exactly these columns: `ID ; Comité ; Pièce ; Élément ; Classe(s) OntoGDT ; Statut ; Jugement ; Type ; Description ; Gravité ; Gommettes`. The separator is `;` and the file is UTF-8 with a byte-order mark, so Excel in French opens it directly. `ID` is the committee's initial and a sequence number (`C-01`, `F-01`, `M-01`); `Gommettes` is left empty, to be filled in by hand after the session.
+
+### Proposed missing classes (`manques.csv`)
+
+`--missing` takes a CSV whose first line names the columns. Only the name is required; a proposal without a module takes its parent's.
+
+```csv
+nom;module;parent supposé
+ThreadedFeature;design;FunctionalSurface
+ThreadPitchSpecification;;DimensionSpecification
+GaugeBlock;methods;
+```
+
+Each proposal is drawn with a dashed outline in the graph and family-tree views, in its module and under its supposed parent (an existing class or another proposal), so the experts react to something concrete. Proposals can be annotated like any node and hidden from the side panel.
+
+### Exporting a view
+
+**Export this view** in the side panel saves what is on screen, with the saved view's name in the file name, for example `ontoviewer_vanne-conception_graphe.png`.
+- **PNG** works in the three views and is an exact copy of the screen.
+- **SVG** works in the graph and family-tree views. It is rebuilt from the positions and styles being drawn, so it is close to the screen without being a pixel copy.
 
 ## Project layout
 
@@ -334,6 +540,8 @@ ontoviewer/
   labels.py      # human-readable annotation label resolution
   visualize.py   # class/relation extraction + interactive graph rendering
   mandala.py     # individual extraction + mandala payload/geometry reference
+  meeting.py     # instance files, saved views, bridges, missing classes, capture-grid CSV
+  meeting_script.py  # browser-side meeting layer (highlight, views, annotation, export)
   webapp.py      # Flask local web UI
   model.py       # shared dataclasses
   vendor/three/  # vendored three.js r134 runtime, inlined for the mandala view
@@ -356,7 +564,10 @@ pytest
 - The mandala view inlines the vendored three.js runtime, adding ~640 KB to each generated HTML file; disable it with `--no-mandala` (CLI) or the Web UI checkbox when size matters.
 - The mandala's sector and radius geometry runs in the browser; `ontoviewer/mandala.py` holds a unit-tested Python reference of the same algorithm, and the two are kept in step.
 - Mandala search covers classes only, not individuals. A class descending from two unrelated sectors is placed in its nearest slice, with the others listed in its info panel.
-- This baseline focuses on class-level graph exploration. More advanced filtering/layout controls will be added in next commits.
+- The mandala view does not draw proposed missing classes, and only its nodes (not its edges) can be annotated.
+- In the family-tree view an individual is placed once, under its most specific type; its other types are drawn as dotted edges.
+- A "bridge" is a relation whose two ends belong to different ontologies. Subclass links that cross ontologies are not counted as bridges.
+- An ontology with a very large number of individuals now shows them in the graph and family-tree views too; hide them from the **Instances** section of the side panel if they swamp the classes.
 
 ## License
 

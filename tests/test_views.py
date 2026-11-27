@@ -216,3 +216,17 @@ def test_render_embeds_views_and_warns_about_unknown_references(tmp_path: Path) 
         'View "Typos": unknown class(es) or individual(s) to highlight: Prat.',
         'View "Typos": unknown relation(s): has_fature.',
     ]
+
+
+def test_readme_views_example_is_a_valid_views_file() -> None:
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    block = re.search(r"```json\n(\{\s*\"views\".*?)\n```", readme, re.S)
+    assert block, "the README no longer shows a views.json example"
+
+    views = parse_views(json.loads(block.group(1)))
+
+    # One view per digit key, and the three committees are recognised.
+    assert len(views) == 9
+    assert {view["committee"] for view in views} == {"Conception", "Fabrication", "Métrologie"}
+    assert {view["type"] for view in views} == {"graph", "tree", "mandala"}
+    assert {view["edges"]["mode"] for view in views} == {"all", "none", "bridges", "list"}

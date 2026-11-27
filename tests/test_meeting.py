@@ -210,3 +210,92 @@ def test_render_without_instance_files_still_lists_ontology_individuals(tmp_path
 
     assert stats["individuals"] == 1
     assert nodes[f"{EX}builtin"]["isIndividualNode"] is True
+
+
+MODULAR_ROOT_TTL = """
+@prefix : <http://example.org/mod#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/mod/root> a owl:Ontology ;
+    owl:imports <design.ttl>, <methods.ttl>, <bridge.ttl> .
+"""
+
+MODULAR_DESIGN_TTL = """
+@prefix : <http://example.org/mod#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/mod/design> a owl:Ontology .
+:Part a owl:Class .
+:Specification a owl:Class .
+:specifies a owl:ObjectProperty ; rdfs:domain :Specification ; rdfs:range :Part .
+"""
+
+MODULAR_METHODS_TTL = """
+@prefix : <http://example.org/mod#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<http://example.org/mod/methods> a owl:Ontology .
+:Datum a owl:Class .
+"""
+
+MODULAR_BRIDGE_TTL = """
+@prefix : <http://example.org/mod#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<http://example.org/mod/bridge> a owl:Ontology .
+:references a owl:ObjectProperty ; rdfs:domain :Specification ; rdfs:range :Datum .
+"""
+
+MODULAR_INSTANCES_TTL = """
+@prefix : <http://example.org/mod#> .
+@prefix p: <http://example.org/mod/piece#> .
+
+p:spec a :Specification ; :references p:datum ; :specifies p:part .
+p:datum a :Datum .
+p:part a :Part .
+"""
+
+
+def test_render_flags_relations_that_cross_a_module_boundary(tmp_path: Path) -> None:
+    root_file = _write(tmp_path / "root.ttl", MODULAR_ROOT_TTL)
+    _write(tmp_path / "design.ttl", MODULAR_DESIGN_TTL)
+    _write(tmp_path / "methods.ttl", MODULAR_METHODS_TTL)
+    _write(tmp_path / "bridge.ttl", MODULAR_BRIDGE_TTL)
+    instance_files = load_instance_files([_write(tmp_path / "piece.ttl", MODULAR_INSTANCES_TTL)])
+    output_file = tmp_path / "graph.html"
+    mod = "http://example.org/mod#"
+    piece = "http://example.org/mod/piece#"
+
+    closure = load_ontology_closure(root_file, max_depth=1, rdf_format="turtle")
+    stats = render_interactive_graph(closure, output_file, instance_files=instance_files)
+    edges = _vis_dataset(output_file.read_text(encoding="utf-8"), "edges")
+
+    # Specification -> Datum joins design and methods, and so does the matching
+    # link between their individuals; Specification -> Part stays inside design.
+    assert stats["bridges"] == 2
+
+    def relation(source: str, target: str, edge_type: str) -> dict:
+        found = [
+            edge
+            for edge in edges
+            if edge.get("edgeType") == edge_type and (edge["from"], edge["to"]) == (source, target)
+        ]
+        assert len(found) == 1
+        return found[0]
+
+    assert relation(f"{mod}Specification", f"{mod}Datum", "property")["isBridge"] is True
+    assert relation(f"{mod}Specification", f"{mod}Part", "property")["isBridge"] is False
+    assert relation(f"{piece}spec", f"{piece}datum", "instance-property")["isBridge"] is True
+    assert relation(f"{piece}spec", f"{piece}part", "instance-property")["isBridge"] is False
+
+    # Every family-tree segment of a relation carries the same filter keys.
+    segments = [edge for edge in edges if edge.get("treeOnly") and edge.get("treeSemanticType") == "property"]
+    assert segments
+    by_key = {}
+    for segment in segments:
+        by_key.setdefault(segment["treePropertyKey"], set()).add(segment["isBridge"])
+        assert segment["semanticFrom"] == f"{mod}Specification"
+    assert by_key == {"references": {True}, "specifies": {False}}

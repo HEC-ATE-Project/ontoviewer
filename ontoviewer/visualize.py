@@ -20,6 +20,7 @@ from ontoviewer.meeting import (
     InstanceFile,
     collect_individual_relations,
     collect_individuals,
+    find_bridge_edges,
     primary_type,
 )
 from ontoviewer.meeting_script import MEETING_SCRIPT, MEETING_STYLE
@@ -342,7 +343,7 @@ _MANDALA_SCRIPT = r"""
         const fan = n === 1 ? 0 : (((idx + 0.5) / n) * 2 - 1) * 0.14;
         const angle = baseAngle + fan;
         pos = new THREE.Vector3(radius * Math.cos(angle), objectsY, radius * Math.sin(angle));
-        edges.push({ a: pos, b: typePos, kind: "type" });
+        edges.push({ a: pos, b: typePos, kind: "type", from: ind.id, to: primary });
       } else {
         const idx = nodes.length;
         pos = new THREE.Vector3(0.04 * Math.cos(idx * MANDALA_GOLDEN), objectsY + ((idx % 5) - 2) * 0.04, 0.04 * Math.sin(idx * MANDALA_GOLDEN));
@@ -360,7 +361,7 @@ _MANDALA_SCRIPT = r"""
     Object.keys(assignment).forEach((id) => {
       if (!posOf[id]) { return; }
       (mandalaSuperOf[id] || []).forEach((sup) => {
-        if (assignment[sup] && posOf[sup]) { edges.push({ a: posOf[id], b: posOf[sup], kind: "subclass" }); }
+        if (assignment[sup] && posOf[sup]) { edges.push({ a: posOf[id], b: posOf[sup], kind: "subclass", from: id, to: sup }); }
       });
     });
 
@@ -508,7 +509,9 @@ _MANDALA_SCRIPT = r"""
         const geo = new THREE.BufferGeometry().setFromPoints([edge.a, edge.b]);
         const colorHex = edge.kind === "type" ? themeCols.typeEdge : themeCols.edge;
         const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: edge.kind === "type" ? 0.5 : 0.28 });
-        state.contentGroup.add(new THREE.Line(geo, mat));
+        const line = new THREE.Line(geo, mat);
+        line.userData = { edge: edge };
+        state.contentGroup.add(line);
       });
     }
 
@@ -547,6 +550,7 @@ _MANDALA_SCRIPT = r"""
       const geometry = computeMandalaGeometry();
       buildStatic(geometry);
       buildContent(geometry);
+      meetingDecorateMandala(state);
     };
     state.resize = onResize;
     state.start = function() {
@@ -908,6 +912,18 @@ def render_interactive_graph(
         iri: class_owner.get(primary or "", closure.root_iri)
         for iri, primary in individual_primary_type.items()
     }
+    # A bridge is a relation (never a subclass link) whose two ends live in
+    # different modules: between classes, or between individuals of such classes.
+    node_owner = {**class_owner, **individual_owner}
+    bridge_pairs = find_bridge_edges(
+        [
+            (src, dst)
+            for src, dst, _, _, edge_type in relation_edges
+            if edge_type != "subclass" and src in class_nodes and dst in class_nodes
+        ]
+        + [(relation.source_iri, relation.target_iri) for relation in individual_relations],
+        node_owner,
+    )
     tree_nodes = class_nodes | set(individuals)
     tree_positions, tree_rows = _compute_tree_layout(
         ontology_ids=ontology_ids,
@@ -1050,11 +1066,14 @@ def render_interactive_graph(
             color=INDIVIDUAL_RELATION_EDGE_COLOR,
             width=1.8,
             edgeType="instance-property",
+            isBridge=(relation.source_iri, relation.target_iri) in bridge_pairs,
             humanLabel=human_property_label,
             rawLabel=raw_property_label,
             semanticFrom=relation.source_iri,
             semanticTo=relation.target_iri,
             physics=False,
+            # Curved, so a relation and its inverse do not draw on top of each other.
+            smooth={"enabled": True, "type": "curvedCW", "roundness": 0.18},
         )
         # A weak spring keeps the individuals of one part close together.
         net.add_edge(
@@ -1101,6 +1120,7 @@ def render_interactive_graph(
                     color="#111827",
                     width=1.8,
                     edgeType=edge_type,
+                    isBridge=(src, dst) in bridge_pairs,
                     humanLabel=human_label,
                     rawLabel=raw_label,
                     semanticFrom=src,
@@ -1144,6 +1164,7 @@ def render_interactive_graph(
         if src not in tree_positions or dst not in tree_positions:
             continue
         tree_property_index += 1
+        first_segment = len(net.edges)
         _add_tree_orthogonal_edge(
             net,
             edge_id_prefix=f"treeproperty:{tree_property_index}",
@@ -1158,6 +1179,13 @@ def render_interactive_graph(
             human_label=human_label,
             raw_label=raw_label,
         )
+        # One relation is several segments in the tree; each must know which
+        # relation it belongs to so the edge filters treat them as one.
+        for segment in net.edges[first_segment:]:
+            segment["treePropertyKey"] = raw_label
+            segment["isBridge"] = (src, dst) in bridge_pairs
+            segment["semanticFrom"] = src
+            segment["semanticTo"] = dst
 
     tree_import_index = 0
     for source_iri, target_iri in canonical_import_edges:
@@ -1224,6 +1252,7 @@ def render_interactive_graph(
         "individuals": len(individuals),
         "individual_relations": len(individual_relations),
         "relations": rendered_relations,
+        "bridges": len(bridge_pairs),
         "imports": len(canonical_import_edges),
         "unresolved_imports": len(unresolved_import_targets),
     }
@@ -3911,6 +3940,12 @@ html, body {{
     const srcEvent = params.event && params.event.srcEvent;
     if (mandalaEnabled && srcEvent && (srcEvent.ctrlKey || srcEvent.metaKey)) {{
       toggleSector(params.nodes[0]);
+      network.unselectAll();
+      return;
+    }}
+    // Shift-click adds or removes a node from the highlighted set.
+    if (srcEvent && srcEvent.shiftKey) {{
+      meetingToggleFocusSeed(params.nodes[0]);
       network.unselectAll();
       return;
     }}

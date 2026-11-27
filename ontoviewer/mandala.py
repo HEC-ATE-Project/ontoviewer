@@ -30,7 +30,7 @@ parallel on purpose: this one is what the test suite pins down.
 from __future__ import annotations
 
 from collections import deque
-from typing import Dict, Iterable, List, Mapping, Sequence, Set, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from rdflib import Graph, URIRef
 from rdflib.namespace import OWL, RDF, RDFS
@@ -248,6 +248,7 @@ def mandala_payload(
     individuals: Mapping[str, Set[str]],
     individual_labels: Mapping[str, str],
     ontology_ids: Sequence[str],
+    individual_sources: Optional[Mapping[str, Sequence[str]]] = None,
     ontology_color: Mapping[str, str],
     ontology_labels: Mapping[str, str],
     root_iri: str,
@@ -286,6 +287,10 @@ def mandala_payload(
         }
         for iri, types in sorted(individuals.items())
     ]
+    if individual_sources is not None:
+        # Which file(s) each individual came from; "" is the ontology itself.
+        for entry in individual_entries:
+            entry["sources"] = list(individual_sources.get(str(entry["id"]), [""]))
 
     ontologies = [
         {

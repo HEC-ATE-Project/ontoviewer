@@ -8,14 +8,21 @@ import json
 from html import escape
 from pathlib import Path
 import re
-from typing import Dict, Literal, Optional, Set, Tuple
+from typing import Dict, Literal, Optional, Sequence, Set, Tuple
 
 from pyvis.network import Network
 from rdflib import URIRef
 from rdflib.namespace import OWL, RDF, RDFS
 
 from ontoviewer.labels import preferred_annotation_label
-from ontoviewer.mandala import extract_individuals, mandala_payload
+from ontoviewer.mandala import mandala_payload
+from ontoviewer.meeting import (
+    InstanceFile,
+    collect_individual_relations,
+    collect_individuals,
+    primary_type,
+)
+from ontoviewer.meeting_script import MEETING_SCRIPT, MEETING_STYLE
 from ontoviewer.model import OntologyClosure
 
 DISTINCT_ONTOLOGY_PALETTE = [
@@ -66,6 +73,10 @@ TREE_CONNECTOR_GAP = 18.0
 TREE_ARROW_TAIL = 18.0
 TREE_BRANCH_LANE_GAP = 12.0
 GRAPH_LABEL_WRAP = 22
+
+INDIVIDUAL_FILL = "#fde68a"
+INDIVIDUAL_TYPE_EDGE_COLOR = "#a855f7"
+INDIVIDUAL_RELATION_EDGE_COLOR = "#0d9488"
 
 
 LabelMode = Literal["human", "raw"]
@@ -299,7 +310,8 @@ _MANDALA_SCRIPT = r"""
     const edges = [];
     const typeBuckets = {};
     const individualPrimary = {};
-    (mandalaData.individuals || []).forEach((ind) => {
+    const shownIndividuals = (mandalaData.individuals || []).filter((ind) => meetingIndividualVisible(ind.id));
+    shownIndividuals.forEach((ind) => {
       const typedAssigned = (ind.types || []).filter((t) => assignment[t] && posOf[t]);
       if (typedAssigned.length === 0) {
         individualPrimary[ind.id] = null;
@@ -317,7 +329,7 @@ _MANDALA_SCRIPT = r"""
     });
 
     const objectsY = MANDALA_LAYER_Y.objects;
-    (mandalaData.individuals || []).forEach((ind) => {
+    shownIndividuals.forEach((ind) => {
       const primary = individualPrimary[ind.id];
       let pos;
       if (primary && posOf[primary]) {
@@ -692,8 +704,14 @@ def render_interactive_graph(
     *,
     label_mode: LabelMode = "human",
     include_mandala: bool = True,
+    instance_files: Sequence[InstanceFile] = (),
 ) -> Dict[str, int]:
-    """Render an interactive HTML graph with ontology-aware colors and clustering controls."""
+    """Render an interactive HTML graph with ontology-aware colors and clustering controls.
+
+    ``instance_files`` adds individuals on top of the ontology closure. Each
+    individual remembers the file it came from, so the page can show one part at
+    a time without being rendered again.
+    """
     source_to_ontology_iri = {
         document.source: ontology_iri for ontology_iri, document in closure.documents.items()
     }
@@ -802,15 +820,21 @@ def render_interactive_graph(
 
     # Individuals need the complete class set, so this runs after every document
     # has contributed its declarations.
-    individuals: Dict[str, Set[str]] = {}
-    individual_display_labels: Dict[str, str] = {}
-    for document in closure.documents.values():
-        graph = document.graph
-        for individual_iri, types in extract_individuals(graph, class_nodes).items():
-            individuals.setdefault(individual_iri, set()).update(types)
-            if individual_iri not in individual_display_labels:
-                readable = preferred_annotation_label(graph, individual_iri)
-                individual_display_labels[individual_iri] = readable or _short_label(individual_iri)
+    ontology_graphs = [document.graph for document in closure.documents.values()]
+    individual_records = collect_individuals(ontology_graphs, instance_files, class_nodes)
+    individuals: Dict[str, Set[str]] = {
+        iri: set(record.types) for iri, record in individual_records.items()
+    }
+    individual_display_labels: Dict[str, str] = {
+        iri: record.label or _short_label(iri) for iri, record in individual_records.items()
+    }
+    individual_sources: Dict[str, list[str]] = {
+        iri: sorted(record.sources) for iri, record in individual_records.items()
+    }
+    individual_relations = collect_individual_relations(
+        [*ontology_graphs, *(instance_file.graph for instance_file in instance_files)],
+        set(individual_records),
+    )
 
     for cls in class_nodes:
         current_owner = class_owner.get(cls)
@@ -875,19 +899,30 @@ def render_interactive_graph(
         class_owner=class_owner,
         ontology_level=ontology_level,
     )
+    # Individuals join the family tree as leaves under their most specific type,
+    # and take that type's ontology as their own so they fold with its module.
+    individual_primary_type: Dict[str, Optional[str]] = {
+        iri: primary_type(types, class_level) for iri, types in individuals.items()
+    }
+    individual_owner: Dict[str, str] = {
+        iri: class_owner.get(primary or "", closure.root_iri)
+        for iri, primary in individual_primary_type.items()
+    }
+    tree_nodes = class_nodes | set(individuals)
     tree_positions, tree_rows = _compute_tree_layout(
         ontology_ids=ontology_ids,
         ontology_level=ontology_level,
-        class_nodes=class_nodes,
-        subclass_pairs=subclass_pairs,
-        class_owner=class_owner,
-        class_display_labels=class_display_labels,
+        class_nodes=tree_nodes,
+        subclass_pairs=subclass_pairs
+        | {(iri, primary) for iri, primary in individual_primary_type.items() if primary},
+        class_owner={**class_owner, **individual_owner},
+        class_display_labels={**class_display_labels, **individual_display_labels},
     )
     displayed_tree_children: Dict[str, list[str]] = {cls: [] for cls in class_nodes}
     for parent_id, child_ids in tree_rows:
         if parent_id not in class_nodes:
             continue
-        displayed_tree_children[parent_id] = [child_id for child_id in child_ids if child_id in class_nodes]
+        displayed_tree_children[parent_id] = [child_id for child_id in child_ids if child_id in tree_nodes]
 
     for cls in class_nodes:
         owner = class_owner.get(cls, closure.root_iri)
@@ -940,6 +975,96 @@ def render_interactive_graph(
                 physics=True,
                 length=240,
             )
+
+    for iri in sorted(individuals):
+        primary = individual_primary_type[iri]
+        owner = individual_owner[iri]
+        short = _short_label(iri)
+        human_display = individual_display_labels[iri]
+        type_names = ", ".join(
+            class_display_labels.get(cls, _short_label(cls)) for cls in sorted(individuals[iri])
+        )
+        display = _wrap_label_text(human_display if label_mode == "human" else short, GRAPH_LABEL_WRAP)
+        net.add_node(
+            iri,
+            label=display,
+            title=f"{human_display}\nindividual of: {type_names or 'no known class'}\n{iri}",
+            color={
+                "background": INDIVIDUAL_FILL,
+                "border": ontology_color.get(owner, "#9ca3af"),
+            },
+            shape="diamond",
+            size=12,
+            borderWidth=2,
+            # Individuals reuse the class-node plumbing (labels, search, folding,
+            # tree placement); isIndividualNode is what tells the two apart.
+            isClassNode=True,
+            isIndividualNode=True,
+            humanLabel=human_display,
+            rawLabel=short,
+            ontologyGroup=ontology_group.get(owner, "unknown"),
+            ontologyIri=owner,
+            level=class_level.get(primary or "", 0) + 1,
+            treeX=tree_positions.get(iri, (0.0, 0.0))[0],
+            treeY=tree_positions.get(iri, (0.0, 0.0))[1],
+            treeChildren=[],
+            instanceSources=individual_sources[iri],
+            instanceTypes=sorted(individuals[iri]),
+        )
+        for type_iri in sorted(individuals[iri]):
+            net.add_edge(
+                iri,
+                type_iri,
+                title="rdf:type",
+                color=INDIVIDUAL_TYPE_EDGE_COLOR,
+                dashes=[2, 5],
+                width=1.4,
+                edgeType="instance-type",
+                # The tree already draws the primary type as a parent connector.
+                treePrimaryType=type_iri == primary,
+                semanticFrom=iri,
+                semanticTo=type_iri,
+                physics=False,
+            )
+            net.add_edge(
+                iri,
+                type_iri,
+                edgeType="layout-subclass",
+                hidden=True,
+                physics=True,
+                length=90,
+            )
+
+    for relation in sorted(
+        individual_relations, key=lambda r: (r.source_iri, r.property_iri, r.target_iri)
+    ):
+        human_property_label = property_display_labels.get(relation.property_iri) or _short_label(
+            relation.property_iri
+        )
+        raw_property_label = _short_label(relation.property_iri)
+        net.add_edge(
+            relation.source_iri,
+            relation.target_iri,
+            label=human_property_label if label_mode == "human" else raw_property_label,
+            title="relation between individuals",
+            color=INDIVIDUAL_RELATION_EDGE_COLOR,
+            width=1.8,
+            edgeType="instance-property",
+            humanLabel=human_property_label,
+            rawLabel=raw_property_label,
+            semanticFrom=relation.source_iri,
+            semanticTo=relation.target_iri,
+            physics=False,
+        )
+        # A weak spring keeps the individuals of one part close together.
+        net.add_edge(
+            relation.source_iri,
+            relation.target_iri,
+            edgeType="layout-subclass",
+            hidden=True,
+            physics=True,
+            length=150,
+        )
 
     rendered_relations = 0
     for src, dst, human_label, raw_label, edge_type in relation_edges:
@@ -1065,6 +1190,7 @@ def render_interactive_graph(
         subclass_pairs=subclass_pairs,
         individuals=individuals,
         individual_labels=individual_display_labels,
+        individual_sources=individual_sources,
         ontology_ids=ontology_ids,
         ontology_color=ontology_color,
         ontology_labels={iri: _short_label(iri) for iri in ontology_ids},
@@ -1082,6 +1208,9 @@ def render_interactive_graph(
         has_unresolved_ontology_nodes=has_unresolved_ontology_nodes,
         mandala_data=mandala_data,
         include_mandala=include_mandala,
+        meeting_data={
+            "instanceSources": [instance_file.name for instance_file in instance_files],
+        },
     )
 
     unresolved_import_targets = {
@@ -1093,6 +1222,7 @@ def render_interactive_graph(
         "ontology_refs": len(ontology_ids),
         "classes": len(class_nodes),
         "individuals": len(individuals),
+        "individual_relations": len(individual_relations),
         "relations": rendered_relations,
         "imports": len(canonical_import_edges),
         "unresolved_imports": len(unresolved_import_targets),
@@ -1868,6 +1998,7 @@ def _inject_cluster_controls(
     has_unresolved_ontology_nodes: bool,
     mandala_data: Optional[Dict[str, object]] = None,
     include_mandala: bool = False,
+    meeting_data: Optional[Dict[str, object]] = None,
 ) -> None:
     html = _strip_remote_assets(output_path.read_text(encoding="utf-8"))
     mandala_enabled = include_mandala and mandala_data is not None
@@ -1911,6 +2042,8 @@ def _inject_cluster_controls(
     # over mandalaEnabled / mandalaData / selectedSectors / layerOverrides /
     # mandala / viewMode / themeMode declared above it.
     mandala_script = _MANDALA_SCRIPT if mandala_enabled else ""
+    # Same reasoning: the meeting layer is a plain string spliced into the IIFE.
+    meeting_script = MEETING_SCRIPT
 
     mandala_view_button = ""
     mandala_panel = ""
@@ -2291,6 +2424,7 @@ html, body {{
       <span id="ontoviewer-search-count" class="ontoviewer-search-count">No search</span>
     </div>
   </div>
+  <div id="ontoviewer-meeting-panel"></div>
   <hr />
   <button id="ontoviewer-attach-toggle" onclick="window.ontoviewerToggleAttachment()">Attach ontology nodes</button>
   <button id="ontoviewer-collapse-toggle" onclick="window.ontoviewerToggleCollapseAll()">Collapse by ontology</button>
@@ -2325,6 +2459,7 @@ html, body {{
   const groupLabels = {json.dumps(group_labels)};
   const mandalaEnabled = {json.dumps(bool(mandala_enabled))};
   const mandalaData = {mandala_json};
+  const meetingData = {json.dumps(meeting_data or {})};
   const clusterIds = new Set();
   const collapsedOntologyGroups = new Set();
   const collapsedClassNodes = new Set();
@@ -2472,10 +2607,23 @@ html, body {{
     if (edgeType === "property") {{
       return themeMode === "dark" ? "#cbd5e1" : "#111827";
     }}
+    if (edgeType === "instance-type") {{
+      return themeMode === "dark" ? "#c084fc" : "#a855f7";
+    }}
+    if (edgeType === "instance-property") {{
+      return themeMode === "dark" ? "#2dd4bf" : "#0d9488";
+    }}
     return themeMode === "dark" ? "#94a3b8" : "#111827";
   }}
 
   function themeEdgeFont(edgeType) {{
+    if (edgeType === "instance-property") {{
+      return {{
+        color: themeMode === "dark" ? "#5eead4" : "#0f766e",
+        strokeWidth: 3,
+        strokeColor: themeMode === "dark" ? "#0f172a" : "#ffffff"
+      }};
+    }}
     if (edgeType === "property") {{
       return {{
         color: themeMode === "dark" ? "#e2e8f0" : "#111827",
@@ -2855,6 +3003,7 @@ html, body {{
     if (nodeUpdates.length > 0) {{
       nodesDs.update(nodeUpdates);
     }}
+    meetingDecorateNodes();
     refreshSearchControls();
   }}
 
@@ -2985,6 +3134,7 @@ html, body {{
     if (nodeUpdates.length > 0) {{
       nodesDs.update(nodeUpdates);
     }}
+    meetingDecorateNodes();
   }}
 
   function applyTheme(mode, notifyParent) {{
@@ -3045,7 +3195,7 @@ html, body {{
     }}
     let clusterColor = "#f3f4f6";
     network.body.data.nodes.forEach((node) => {{
-      if (node.ontologyGroup === groupId && node.isClassNode && node.color) {{
+      if (node.ontologyGroup === groupId && node.isClassNode && !node.isIndividualNode && node.color) {{
         clusterColor = node.color;
       }}
     }});
@@ -3087,7 +3237,8 @@ html, body {{
   function subclassChildrenMap() {{
     const childrenByParent = new Map();
     network.body.data.edges.forEach((edge) => {{
-      if (edge.edgeType !== "subclass") {{
+      // An individual folds into its class the same way a subclass does.
+      if (edge.edgeType !== "subclass" && edge.edgeType !== "instance-type") {{
         return;
       }}
       const childId = edge.semanticFrom || edge.from;
@@ -3136,6 +3287,9 @@ html, body {{
       descendantClassIds(parentNodeId, childrenByParent, new Set()).forEach((nodeId) => {{
         hiddenIds.add(nodeId);
       }});
+    }});
+    meetingExtraHiddenNodeIds().forEach((nodeId) => {{
+      hiddenIds.add(nodeId);
     }});
     return hiddenIds;
   }}
@@ -3560,7 +3714,7 @@ html, body {{
         nextHidden = !ontologyAttached;
       }} else if (edge.edgeType === "ontology-membership") {{
         nextHidden = !ontologyAttached || hiddenIds.has(edge.to);
-      }} else if (edge.edgeType === "property") {{
+      }} else if (edge.edgeType === "property" || edge.edgeType === "instance-property") {{
         nextHidden = hiddenIds.has(edge.from) || hiddenIds.has(edge.to);
         if (!currentPropertyEdgesVisible()) {{
           nextHidden = true;
@@ -3570,7 +3724,7 @@ html, body {{
       }}
 
       let nextLabel = edge.label;
-      if (edge.edgeType === "property") {{
+      if (edge.edgeType === "property" || edge.edgeType === "instance-property") {{
         nextLabel = labelMode === "human"
           ? (edge.humanLabel || edge.rawLabel || edge.label)
           : (edge.rawLabel || edge.humanLabel || edge.label);
@@ -3580,13 +3734,21 @@ html, body {{
           : (edge.rawLabel || edge.humanLabel || edge.label);
       }}
 
-      const nextColor = themeEdgeColor(edge.treeOnly ? edge.treeSemanticType : edge.edgeType);
-      const nextFont = themeEdgeFont(edge.treeOnly ? edge.treeSemanticType : edge.edgeType);
+      // Meeting overlays (instance filters, dimming, edge filters) get the last
+      // word on visibility and colour, on top of the regular rules above.
+      const adjusted = meetingAdjustEdge(edge, {{
+        hidden: nextHidden,
+        color: themeEdgeColor(edge.treeOnly ? edge.treeSemanticType : edge.edgeType),
+        font: themeEdgeFont(edge.treeOnly ? edge.treeSemanticType : edge.edgeType)
+      }});
+      nextHidden = adjusted.hidden;
+      const nextColor = adjusted.color;
+      const nextFont = adjusted.font;
 
       if (
         nextHidden !== Boolean(edge.hidden) ||
         nextLabel !== edge.label ||
-        nextColor !== edge.color ||
+        JSON.stringify(nextColor) !== JSON.stringify(edge.color) ||
         JSON.stringify(nextFont || null) !== JSON.stringify(edge.font || null)
       ) {{
         edgeUpdates.push({{
@@ -3796,6 +3958,8 @@ html, body {{
 
 {mandala_script}
 
+{meeting_script}
+
   applyViewMode("graph");
   applyTheme(themeMode, false);
   applyLabelMode(labelMode);
@@ -3807,6 +3971,7 @@ html, body {{
     renderSectorChips();
     renderLayerOverrides();
   }}
+  meetingInit();
 }})();
 </script>
 """
@@ -3815,7 +3980,7 @@ html, body {{
     # minified body contains tens of thousands of literal braces that would break
     # f-string parsing. It must load before the mandala script that uses it.
     vendor_scripts = _three_js_bundle() if mandala_enabled else ""
-    injected = f"{vendor_scripts}\n{controls}"
+    injected = f"{vendor_scripts}\n{MEETING_STYLE}\n{controls}"
 
     if "</body>" in html:
         html = html.replace("</body>", f"{injected}\n</body>")

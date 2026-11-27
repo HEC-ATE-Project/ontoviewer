@@ -6,13 +6,15 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 import webbrowser
 
 import typer
+from typer.core import TyperCommand
 
 from ontoviewer import __version__
 from ontoviewer.loader import load_ontology_closure
+from ontoviewer.meeting import load_instance_files
 from ontoviewer.update_check import update_notice
 from ontoviewer.visualize import render_interactive_graph
 
@@ -22,7 +24,41 @@ UTF8_REEXEC_ENV = "ONTOVIEWER_UTF8_REEXEC"
 DISABLE_UPDATE_CHECK_ENV = "ONTOVIEWER_DISABLE_UPDATE_CHECK"
 
 
-@app.command("render")
+# Options that accept several values after a single flag, argparse-style:
+# ``--instances a.ttl b.ttl`` is read as ``--instances a.ttl --instances b.ttl``.
+VARIADIC_OPTIONS = ("--instances",)
+
+
+def _expand_variadic_options(args: List[str]) -> List[str]:
+    expanded: List[str] = []
+    index = 0
+    while index < len(args):
+        token = args[index]
+        if token == "--":
+            expanded.extend(args[index:])
+            break
+        if token in VARIADIC_OPTIONS:
+            index += 1
+            taken = 0
+            while index < len(args) and not args[index].startswith("-"):
+                expanded.extend([token, args[index]])
+                index += 1
+                taken += 1
+            if taken == 0:
+                # Leave the bare flag in place so Click reports the missing value.
+                expanded.append(token)
+            continue
+        expanded.append(token)
+        index += 1
+    return expanded
+
+
+class _RenderCommand(TyperCommand):
+    def parse_args(self, ctx, args):  # type: ignore[no-untyped-def]
+        return super().parse_args(ctx, _expand_variadic_options(list(args)))
+
+
+@app.command("render", cls=_RenderCommand)
 def render(
     ontology_file: Path = typer.Argument(..., help="Path to a local ontology file."),
     output: Path = typer.Option(
@@ -64,6 +100,14 @@ def render(
             "(~640 KB) to the output; use --no-mandala for a smaller file."
         ),
     ),
+    instances: Optional[List[Path]] = typer.Option(
+        None,
+        "--instances",
+        help=(
+            "Instance file(s) to load on top of the ontology, e.g. one file per part: "
+            "--instances valve.ttl rod.ttl. Put the ontology file before this option."
+        ),
+    ),
     check_updates: bool = typer.Option(
         True,
         "--check-updates/--no-check-updates",
@@ -79,8 +123,17 @@ def render(
         rdf_format=rdf_format,
         allow_insecure_ssl=allow_insecure_ssl,
     )
+    try:
+        instance_files = load_instance_files(instances or [], rdf_format=rdf_format)
+    except Exception as exc:
+        typer.echo(f"Could not load instance file: {exc}", err=True)
+        raise typer.Exit(code=1)
     stats = render_interactive_graph(
-        closure, output, label_mode=label_mode, include_mandala=mandala
+        closure,
+        output,
+        label_mode=label_mode,
+        include_mandala=mandala,
+        instance_files=instance_files,
     )
 
     typer.echo(f"Graph written to: {output.resolve()}")

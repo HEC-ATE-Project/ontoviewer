@@ -208,3 +208,71 @@ def test_serve_opens_browser_on_resolved_url(
     assert launched["host"] == "127.0.0.1"
     assert launched["port"] == 18000
     assert launched["browser_url"] == "http://127.0.0.1:18000"
+
+
+def test_expand_variadic_options_repeats_the_flag_for_each_value() -> None:
+    assert cli._expand_variadic_options(
+        ["onto.ttl", "--instances", "a.ttl", "b.ttl", "--output", "out.html"]
+    ) == ["onto.ttl", "--instances", "a.ttl", "--instances", "b.ttl", "--output", "out.html"]
+    # The repeated form keeps working, and everything after "--" is left alone.
+    assert cli._expand_variadic_options(
+        ["--instances", "a.ttl", "--instances", "b.ttl", "--", "--instances", "c.ttl"]
+    ) == ["--instances", "a.ttl", "--instances", "b.ttl", "--", "--instances", "c.ttl"]
+    assert cli._expand_variadic_options(["--instances"]) == ["--instances"]
+
+
+def test_render_loads_several_instance_files(tmp_path: Path) -> None:
+    ontology = tmp_path / "onto.ttl"
+    ontology.write_text(
+        """
+@prefix : <http://example.org/o#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+<http://example.org/o> a owl:Ontology .
+:Part a owl:Class .
+""",
+        encoding="utf-8",
+    )
+    for name in ("valve", "rod"):
+        (tmp_path / f"{name}.ttl").write_text(
+            f"""
+@prefix : <http://example.org/o#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+<http://example.org/parts#{name}> a owl:NamedIndividual, :Part .
+""",
+            encoding="utf-8",
+        )
+    output = tmp_path / "out.html"
+
+    result = runner.invoke(
+        cli.app,
+        [
+            "render",
+            str(ontology),
+            "--no-check-updates",
+            "--instances",
+            str(tmp_path / "valve.ttl"),
+            str(tmp_path / "rod.ttl"),
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "2 individuals" in result.output
+    html = output.read_text(encoding="utf-8")
+    assert '"instanceSources": ["valve.ttl", "rod.ttl"]' in html
+
+
+def test_render_reports_an_unreadable_instance_file(tmp_path: Path) -> None:
+    ontology = tmp_path / "onto.ttl"
+    ontology.write_text(
+        "<http://example.org/o> a <http://www.w3.org/2002/07/owl#Ontology> .", encoding="utf-8"
+    )
+
+    result = runner.invoke(
+        cli.app,
+        ["render", str(ontology), "--no-check-updates", "--instances", str(tmp_path / "missing.ttl")],
+    )
+
+    assert result.exit_code == 1
+    assert "Could not load instance file" in result.output

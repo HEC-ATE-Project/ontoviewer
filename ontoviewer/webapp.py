@@ -11,6 +11,7 @@ from flask import Flask, abort, redirect, render_template_string, request, send_
 from werkzeug.utils import secure_filename
 
 from ontoviewer.loader import load_ontology_closure
+from ontoviewer.meeting import load_instance_files
 from ontoviewer.visualize import LabelMode, render_interactive_graph
 
 MAX_STORED_RENDERS = 20
@@ -27,6 +28,7 @@ class RenderResult:
     rdf_format: Optional[str]
     allow_insecure_ssl: bool
     include_mandala: bool
+    instance_names: list[str]
     stats: Dict[str, int]
     warnings: list[str]
     created_at: float
@@ -143,6 +145,19 @@ def create_app(*, storage_dir: Path) -> Flask:
 
         uploaded.save(input_path)
 
+        # Optional instance files (one per part) sit in their own folder so a
+        # file named like the ontology cannot overwrite it.
+        instance_paths: list[Path] = []
+        for index, instance_upload in enumerate(request.files.getlist("instance_files")):
+            if not instance_upload or not instance_upload.filename:
+                continue
+            instance_name = secure_filename(instance_upload.filename) or f"instances-{index + 1}.ttl"
+            instance_dir = run_dir / "instances" / str(index)
+            instance_dir.mkdir(parents=True, exist_ok=True)
+            instance_path = instance_dir / instance_name
+            instance_upload.save(instance_path)
+            instance_paths.append(instance_path)
+
         try:
             closure = load_ontology_closure(
                 input_path,
@@ -150,8 +165,13 @@ def create_app(*, storage_dir: Path) -> Flask:
                 rdf_format=rdf_format,
                 allow_insecure_ssl=allow_insecure_ssl,
             )
+            instance_files = load_instance_files(instance_paths, rdf_format=rdf_format)
             stats = render_interactive_graph(
-                closure, output_path, label_mode=label_mode, include_mandala=include_mandala
+                closure,
+                output_path,
+                label_mode=label_mode,
+                include_mandala=include_mandala,
+                instance_files=instance_files,
             )
         except Exception as exc:
             rmtree(run_dir, ignore_errors=True)
@@ -174,6 +194,7 @@ def create_app(*, storage_dir: Path) -> Flask:
             rdf_format=rdf_format,
             allow_insecure_ssl=allow_insecure_ssl,
             include_mandala=include_mandala,
+            instance_names=[instance_file.name for instance_file in instance_files],
             stats=stats,
             warnings=closure.errors,
             created_at=time(),
@@ -444,6 +465,10 @@ HOME_TEMPLATE = """
           </label>
         </div>
         <div>
+          <label for="instance_files">Instance files (optional, one per part)</label>
+          <input id="instance_files" type="file" name="instance_files" multiple />
+        </div>
+        <div>
           <button type="submit">Render Graph</button>
         </div>
       </form>
@@ -472,6 +497,9 @@ HOME_TEMPLATE = """
           <b>Max depth:</b> {{ result.max_depth }} |
           <b>SSL:</b> {{ "insecure fallback enabled" if result.allow_insecure_ssl else "strict verification" }}
         </p>
+        {% if result.instance_names %}
+          <p><b>Instance files:</b> {{ result.instance_names | join(", ") }}</p>
+        {% endif %}
         <div class="stats">
           <div class="stat"><span>Ontologies</span><b>{{ result.stats.ontologies }}</b></div>
           <div class="stat"><span>Ontology refs</span><b>{{ result.stats.ontology_refs }}</b></div>

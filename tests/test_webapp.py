@@ -19,7 +19,7 @@ def test_render_uses_redirect_and_current_render_state(tmp_path: Path, monkeypat
         return SimpleNamespace(errors=[])
 
     def fake_render_interactive_graph(
-        _closure, output_path: Path, *, label_mode: str, include_mandala: bool = True
+        _closure, output_path: Path, *, label_mode: str, include_mandala: bool = True, **_extra
     ):
         recorded_kwargs["include_mandala"] = include_mandala
         output_path.write_text("<html><body>graph</body></html>", encoding="utf-8")
@@ -79,3 +79,43 @@ def test_missing_render_id_shows_error(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     assert "The requested render is no longer available." in page
+
+
+def test_render_passes_uploaded_instance_files_to_the_renderer(tmp_path: Path, monkeypatch) -> None:
+    recorded = {}
+
+    def fake_render_interactive_graph(_closure, output_path: Path, **kwargs):
+        recorded["instances"] = [
+            (item.name, len(item.graph)) for item in kwargs.get("instance_files", [])
+        ]
+        output_path.write_text("<html><body>graph</body></html>", encoding="utf-8")
+        return {
+            "ontologies": 1,
+            "ontology_refs": 1,
+            "classes": 1,
+            "individuals": 1,
+            "relations": 0,
+            "imports": 0,
+            "unresolved_imports": 0,
+        }
+
+    monkeypatch.setattr(
+        "ontoviewer.webapp.load_ontology_closure", lambda *a, **k: SimpleNamespace(errors=[])
+    )
+    monkeypatch.setattr("ontoviewer.webapp.render_interactive_graph", fake_render_interactive_graph)
+
+    client = create_app(storage_dir=tmp_path / "storage").test_client()
+    instance_ttl = b"<http://example.org/p#valve> a <http://example.org/o#Part> ."
+    response = client.post(
+        "/render",
+        data={
+            "ontology_file": (BytesIO(b"@prefix ex: <http://example.org/> ."), "onto.ttl"),
+            "instance_files": [(BytesIO(instance_ttl), "valve.ttl"), (BytesIO(instance_ttl), "rod.ttl")],
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 302
+    assert recorded["instances"] == [("valve.ttl", 1), ("rod.ttl", 1)]
+    page = client.get(response.headers["Location"]).get_data(as_text=True)
+    assert "valve.ttl, rod.ttl" in page

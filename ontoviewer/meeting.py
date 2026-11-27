@@ -408,7 +408,7 @@ CAPTURE_GRID_COLUMNS = (
     "Type",
     "Description",
     "Gravité",
-    "Gommettes",
+    "Priorité",
 )
 # Statut: can OntoGDT express this element at all? (feeds coverage)
 CAPTURE_STATUSES = ("exprimable", "en partie", "non")
@@ -465,8 +465,9 @@ def capture_grid_rows(annotations: Iterable[Mapping[str, object]]) -> List[List[
 
     Each annotation is a mapping with ``id``, ``committee``, ``piece``,
     ``element``, ``classes`` (a list, or text), ``status``, ``judgement``,
-    ``type``, ``description`` and ``severity``. "Gommettes" is always left
-    empty: it is filled in by hand after the session.
+    ``type``, ``description`` and ``severity``. "Priorité" is always left
+    empty: after the session it receives the number of experts who listed the
+    element among the three priorities of their scoring sheet.
     """
     rows: List[List[str]] = []
     for annotation in annotations:

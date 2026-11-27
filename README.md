@@ -510,7 +510,7 @@ Comité and Pièce are filled in from the current view and can be corrected in t
 - A green, orange or red dot marks each annotated element, for the committee and piece of the current view.
 - A counter shows the number of `juste` / `ambigu` / `faux` for the current committee and the provisional D2 score, `5 × (J + 0,5 A) / (J + A + F)`.
 - Annotations are saved in the browser (`localStorage`) as they are made and are found again when the same file is reopened in the same browser. If the browser refuses to store them, the counter says so: export before closing the page.
-- **Export capture grid (CSV)** writes one row per annotation with exactly these columns: `ID ; Comité ; Pièce ; Élément ; Classe(s) OntoGDT ; Statut ; Jugement ; Type ; Description ; Gravité ; Gommettes`. The separator is `;` and the file is UTF-8 with a byte-order mark, so Excel in French opens it directly. `ID` is the committee's initial and a sequence number (`C-01`, `F-01`, `M-01`); `Gommettes` is left empty, to be filled in by hand after the session.
+- **Export capture grid (CSV)** writes one row per annotation with exactly these columns: `ID ; Comité ; Pièce ; Élément ; Classe(s) OntoGDT ; Statut ; Jugement ; Type ; Description ; Gravité ; Priorité`. The separator is `;` and the file is UTF-8 with a byte-order mark, so Excel in French opens it directly. `ID` is the committee's initial and a sequence number (`C-01`, `F-01`, `M-01`); `Priorité` is left empty at export: after the session, write in it the number of experts who listed the element among the three priorities of their scoring sheet.
 
 ### Proposed missing classes (`manques.csv`)
 

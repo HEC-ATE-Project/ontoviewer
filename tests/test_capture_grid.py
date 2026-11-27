@@ -59,7 +59,7 @@ def test_columns_are_exactly_the_capture_grid_ones_in_order() -> None:
         "Type",
         "Description",
         "Gravité",
-        "Gommettes",
+        "Priorité",
     ]
 
 
@@ -96,7 +96,7 @@ def test_annotation_id_pads_the_sequence_number() -> None:
     assert annotation_id("Fabrication", 123) == "F-123"
 
 
-def test_rows_follow_the_column_order_and_leave_gommettes_empty() -> None:
+def test_rows_follow_the_column_order_and_leave_priority_empty() -> None:
     rows = capture_grid_rows(ANNOTATIONS)
 
     assert rows[0] == [
@@ -122,7 +122,7 @@ def test_csv_uses_semicolons_crlf_and_quotes_only_what_needs_it() -> None:
     text = capture_grid_csv(ANNOTATIONS)
     lines = text.split("\r\n")
 
-    assert lines[0] == "ID;Comité;Pièce;Élément;Classe(s) OntoGDT;Statut;Jugement;Type;Description;Gravité;Gommettes"
+    assert lines[0] == "ID;Comité;Pièce;Élément;Classe(s) OntoGDT;Statut;Jugement;Type;Description;Gravité;Priorité"
     assert lines[1].startswith("C-01;Conception;Vanne;Alésage Ø20 H7;FeatureOfSize, TolerancedFeature;exprimable;ambigu;élément;")
     # The comment holds a semicolon, quotes and a line break: quoted, quotes doubled.
     assert '"le diamètre ; ""H7"" n\'est pas porté\npar la spécification"' in text
